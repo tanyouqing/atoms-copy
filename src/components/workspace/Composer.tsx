@@ -52,6 +52,12 @@ export function Composer(props: { busy: boolean; notice: string | null; onSend: 
   const ref = useRef<HTMLTextAreaElement>(null);
   const tooLong = value.length > PROMPT_MAX;
 
+  // 水合前已经输入的文字同步进 state（同首页 PromptBox）
+  useEffect(() => {
+    const typed = ref.current?.value;
+    if (typed) setValue(typed);
+  }, []);
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

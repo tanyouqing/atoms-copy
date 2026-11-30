@@ -149,14 +149,21 @@ function buildInfo(v) {
   return `${sb.kind === "docker" ? "Docker 沙箱" : "本机进程"}构建${v.build?.stats?.ms ? ` ${v.build.stats.ms}ms` : ""}`;
 }
 
+/** 填写直到提交按钮可点（水合前填的字会被 React 重置），最多 60 秒。 */
+async function fillUntilEnabled(box, button, text) {
+  const deadline = Date.now() + 60_000;
+  while (!(await button.isEnabled().catch(() => false))) {
+    if (Date.now() > deadline) throw new Error("60 秒内提交按钮一直不可点（页面可能没有完成加载）");
+    if ((await box.inputValue().catch(() => "")) !== text) await box.fill(text).catch(() => {});
+    await sleep(1_000);
+  }
+}
+
 async function sendFollowUp(page, text) {
   // 刷新后输入框可能还没水合，先填的字会被重置：确认"发送"可点再提交
   const box = page.getByLabel("继续描述修改");
   const go = page.getByRole("button", { name: "发送" });
-  for (let i = 0; i < 5 && !(await go.isEnabled().catch(() => false)); i++) {
-    await box.fill(text);
-    await sleep(1_000);
-  }
+  await fillUntilEnabled(box, go, text);
   await go.click({ timeout: 10_000 });
   // 确认已经发出：输入框被清空（mock 下一轮可能快到看不到"停止"按钮）
   await page.waitForFunction(() => !document.querySelector('textarea[aria-label="继续描述修改"]')?.value, null, { timeout: 30_000 });
@@ -264,12 +271,14 @@ async function runApp(key) {
   const generated = await step(page, key, names[0], async () => {
     await page.goto(BASE + "/", { waitUntil: "domcontentloaded", timeout: 60_000 });
     // 首屏可能还没完成水合，先填的字会被重置：确认"开始生成"可点再提交
+    // 线上从海外打开时 JS 下载慢，水合可能要十几秒。输入框在水合后会自动获得焦点，以此为信号；
+    // 之后仍按"开始生成"是否可点重试填写，直到 60 秒。
     const box = page.getByLabel("描述你想要的应用");
     const go = page.getByRole("button", { name: "开始生成" });
-    for (let i = 0; i < 5 && !(await go.isEnabled()); i++) {
-      await box.fill(spec.prompt);
-      await sleep(1_000);
-    }
+    await page
+      .waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "描述你想要的应用", null, { timeout: 60_000 })
+      .catch(() => {});
+    await fillUntilEnabled(box, go, spec.prompt);
     await go.click({ timeout: 10_000 });
     await page.waitForURL(/\/p\/[\w-]+/, { timeout: 60_000 });
     id = new URL(page.url()).pathname.split("/").pop();
