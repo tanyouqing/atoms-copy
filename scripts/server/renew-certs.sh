@@ -7,12 +7,14 @@ source "$(dirname "$0")/lib.sh"
 cd "$REPO_ROOT" || exit 1
 CERTBOT_IMAGE="${CERTBOT_IMAGE:-certbot/certbot:latest}"
 
+# certbot 在非交互环境里会先随机等 0–8 分钟（错开整点请求）。定时任务保留，手动在终端执行时跳过
+EXTRA=(); [ -t 1 ] && EXTRA=(--no-random-sleep-on-renew)
 echo "---- $(date '+%F %T') renew $* ----"
 [ -d certbot/conf/renewal ] || die "没有证书（先执行 enable-https.sh）"
 docker run --rm \
   -v "$REPO_ROOT/certbot/conf:/etc/letsencrypt" \
   -v "$REPO_ROOT/certbot/www:/var/www/certbot" \
-  "$CERTBOT_IMAGE" renew --non-interactive "$@"
+  "$CERTBOT_IMAGE" renew --non-interactive "${EXTRA[@]}" "$@"
 rc=$?
 # 无论是否真的换了证书都 reload 一次：开销很小，避免「证书换了 nginx 还在用旧的」
 compose exec -T nginx nginx -s reload && ok "nginx 已重新加载" || err "nginx reload 失败：docker compose ps 看 nginx 状态"
