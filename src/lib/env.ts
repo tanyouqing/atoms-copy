@@ -40,7 +40,7 @@ export function getEnv(): Env {
   return cached;
 }
 
-// 生成应用的构建（docs/17）：单独解析，不依赖模型 Key（模板自检脚本、单元测试也要构建）
+// 生成应用的构建（docs/19）：单独解析，不依赖模型 Key（模板自检脚本、单元测试也要构建）
 const BuildEnvSchema = z.object({
   // docker = 交给 runner 服务在一次性容器里构建；local = 本机子进程（开发 / CI / E2E）
   BUILD_MODE: z.enum(["docker", "local"]).default("local"),

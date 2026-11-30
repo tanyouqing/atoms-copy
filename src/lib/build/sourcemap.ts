@@ -1,5 +1,5 @@
 /**
- * 把预览里的报错位置映射回源码（docs/17 §5）。构建产物不压缩，source map 只含 mappings（不含源码内容），
+ * 把预览里的报错位置映射回源码（docs/19 §5）。构建产物不压缩，source map 只含 mappings（不含源码内容），
  * 这里实现 Source Map v3 的 VLQ 解码与按行列查找，不引入额外依赖。纯函数，客户端与服务端都可用。
  */
 export interface CompactMap {

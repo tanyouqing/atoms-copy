@@ -7,7 +7,7 @@ import { log } from "@/lib/log";
 import type { CompactMap } from "./sourcemap";
 
 /**
- * 构建客户端（docs/17 §3）：把源码交给构建沙箱，拿回构建产物。
+ * 构建客户端（docs/19 §3）：把源码交给构建沙箱，拿回构建产物。
  * - docker：POST 给 runner 服务，runner 为每次构建新建一个一次性容器；
  * - local：本机子进程运行同一个 sandbox/build.mjs（开发、CI、E2E 用）。
  * runner 不可用且 BUILD_FALLBACK=local 时退回本机构建，结果里 sandbox.fallback=true，界面会标出来。

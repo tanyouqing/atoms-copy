@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 构建调度服务（docs/17 §3）。整个系统里只有它挂载了 Docker socket；Next.js 应用本身没有 Docker 权限，
+ * 构建调度服务（docs/19 §3）。整个系统里只有它挂载了 Docker socket；Next.js 应用本身没有 Docker 权限，
  * 只能通过内部网络调用这里固定的一个接口：
  *
  *   POST /build  { files, entry, shell, jobId? }  →  build.mjs 的输出 + sandbox 元数据

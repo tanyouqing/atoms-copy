@@ -372,7 +372,7 @@ interface CrudConfig extends BaseConfig {
 
 ### 5.1 目录与文件
 
-> 生成物已改为 React（[17-react-build-sandbox.md](17-react-build-sandbox.md)）。原来的 `template.html` 已删除，下面是 React 版的规范。
+> 生成物已改为 React（[19-react-build-sandbox.md](19-react-build-sandbox.md)）。原来的 `template.html` 已删除，下面是 React 版的规范。
 
 ```
 templates/<id>/

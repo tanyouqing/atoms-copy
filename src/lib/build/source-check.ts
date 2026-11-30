@@ -1,7 +1,7 @@
 import type { RuntimeError } from "@/types/runtime";
 
 /**
- * React 源码的静态检查（docs/17 §4），在送进构建沙箱之前做。
+ * React 源码的静态检查（docs/19 §4），在送进构建沙箱之前做。
  * 构建器本身已经拒绝 react / react-dom 以外的导入；这里补上"生成物不得发网络请求"等规则，
  * 带文件名和行号，交给修复提示词。纯函数。
  */

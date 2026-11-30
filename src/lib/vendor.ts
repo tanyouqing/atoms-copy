@@ -4,7 +4,7 @@
  */
 export const TAILWIND_CDN = "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5";
 export const CHARTJS_CDN = "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js";
-/** 生成应用的 React 运行时（docs/17 §2）：构建产物把 react / react-dom 映射到这两个 UMD 暴露的 window.React / window.ReactDOM。 */
+/** 生成应用的 React 运行时（docs/19 §2）：构建产物把 react / react-dom 映射到这两个 UMD 暴露的 window.React / window.ReactDOM。 */
 export const REACT_VERSION = "18.3.1";
 export const REACT_CDN = `https://cdn.jsdelivr.net/npm/react@${REACT_VERSION}/umd/react.production.min.js`;
 export const REACT_DOM_CDN = `https://cdn.jsdelivr.net/npm/react-dom@${REACT_VERSION}/umd/react-dom.production.min.js`;

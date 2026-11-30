@@ -194,7 +194,7 @@ export interface CreateVersionInput {
   templateId: string | null;
   config: unknown | null;
   html: string;
-  /** React 源码与外壳参数（docs/17）；旧版单文件 HTML 为 null */
+  /** React 源码与外壳参数（docs/19）；旧版单文件 HTML 为 null */
   files?: AppSource | null;
   build?: BuildMeta | null;
   plan: PmOutput | null;

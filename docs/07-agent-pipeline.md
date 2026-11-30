@@ -274,7 +274,7 @@ async function callJson<T>(opts: {
 
 ## 6. 自由生成步骤（`free`）
 
-生成物是 **React 18 应用**：模型只写 `App.jsx`，从 `"react"` 和只读的共享组件库 `"./kit.jsx"` 导入；构建沙箱用 esbuild 打包成单文件页面（[17-react-build-sandbox.md](17-react-build-sandbox.md)）。自由生成的应用与模板应用共用 kit 与主题系统，因此"换风格"对两者都只换外壳、不调用模型。
+生成物是 **React 18 应用**：模型只写 `App.jsx`，从 `"react"` 和只读的共享组件库 `"./kit.jsx"` 导入；构建沙箱用 esbuild 打包成单文件页面（[19-react-build-sandbox.md](19-react-build-sandbox.md)）。自由生成的应用与模板应用共用 kit 与主题系统，因此"换风格"对两者都只换外壳、不调用模型。
 
 ### 6.1 System 提示词（`src/lib/agent/prompts/free.ts`）
 
@@ -495,7 +495,7 @@ export async function buildApp(src: AppSource, signal?: AbortSignal): Promise<Bu
 ```
 
 1. **源码静态检查**（`source-check.ts`，只检查可修改的文件）：去掉字符串和注释后，`fetch(`、`XMLHttpRequest`、`WebSocket`、`eval(`、`new Function`、动态 `import(`、`createRoot` / `ReactDOM.render` 都拦下，带行号，`type: "static"`。
-2. **构建沙箱**：esbuild 打包（只允许导入 `react` 与 `./kit.jsx`，其他导入报错带行号），在一次性 Docker 容器里执行（无网络、只读根文件系统、内存 / CPU / 进程数上限、超时），详见 [17-react-build-sandbox.md](17-react-build-sandbox.md)。语法错误等返回 `构建失败：…`（`type: "static"`，带 `file` / `line` / `col`）。
+2. **构建沙箱**：esbuild 打包（只允许导入 `react` 与 `./kit.jsx`，其他导入报错带行号），在一次性 Docker 容器里执行（无网络、只读根文件系统、内存 / CPU / 进程数上限、超时），详见 [19-react-build-sandbox.md](19-react-build-sandbox.md)。语法错误等返回 `构建失败：…`（`type: "static"`，带 `file` / `line` / `col`）。
 3. 用到 `window.Chart` / `new Chart(` 时外壳自动引入 Chart.js。
 
 构建失败的处理（`buildQa`）：本 turn 修复预算（`FIX_BUDGET` = 4）有剩余时，Iris 发 `qa_report`（`phase: "static"`），Leo 执行一轮 `fix`，然后重新构建；预算用尽或补丁失败仍不通过 → 版本以 `status=error` 入库（页面为"构建失败"说明页），有 ok 版本则回退。每次构建都有一条 `engineer_build` 消息，meta 为沙箱信息（`docker` / `local`、镜像、资源限制、耗时、产物大小），前端在工程师卡片里展示。

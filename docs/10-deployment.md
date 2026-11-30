@@ -203,7 +203,7 @@ docker compose logs -f app
 
 ## 5. 更新发布
 
-> 生成物改为 React + Docker 构建沙箱后，compose 多了 `runner` 服务（挂载 `/var/run/docker.sock`，见 docs/17）。第一次上线这个版本按 [18-deploy-react-sandbox.md](18-deploy-react-sandbox.md) 操作；之后的更新仍是下面这条命令。
+> 生成物改为 React + Docker 构建沙箱后，compose 多了 `runner` 服务（挂载 `/var/run/docker.sock`，见 docs/19）。第一次上线这个版本按 [18-deploy-react-sandbox.md](18-deploy-react-sandbox.md) 操作；之后的更新仍是下面这条命令。
 
 ```bash
 cd atoms-demo && git pull && docker compose up -d --build && docker image prune -f

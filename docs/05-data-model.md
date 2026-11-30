@@ -50,7 +50,7 @@
 | `template_id` | text | nullable | 模板版本才有 |
 | `config_json` | text | nullable | 模板配置。React 版本被 `patch`/`fix` 修改 App.jsx 后仍保留配置（之后改配置沿用改过的 App.jsx）；旧版单文件 HTML 版本改过代码后为 null |
 | `html` | text | not null | 构建产物：完整 HTML（存储形式：CDN 地址，不含 runtime 脚本） |
-| `files_json` | text | nullable | React 源码与外壳参数（AppSource：`files`、`shell`、`editable`，docs/17）。旧版本为 null |
+| `files_json` | text | nullable | React 源码与外壳参数（AppSource：`files`、`shell`、`editable`，docs/19）。旧版本为 null |
 | `build_json` | text | nullable | 构建元数据（`bundleLine`、source map、沙箱信息、耗时与大小）。迁移 `drizzle/0001_react_build.sql` |
 | `plan_json` | text | nullable | PM 输出（PmOutput） |
 | `status` | text | not null default `pending` | `pending` \| `ok` \| `error` |

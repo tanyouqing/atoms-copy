@@ -7,7 +7,7 @@ import type { CompactMap } from "./sourcemap";
 import { checkSource } from "./source-check";
 
 /**
- * React 应用的构建入口（docs/17）：源码静态检查 → 构建沙箱（esbuild，一次性容器）→ 页面。
+ * React 应用的构建入口（docs/19）：源码静态检查 → 构建沙箱（esbuild，一次性容器）→ 页面。
  * 版本里存三样东西：源码与外壳参数（files_json）、构建产物 HTML（html）、构建元数据（build_json，含沙箱信息与 source map）。
  */
 export const ENTRY = "App.jsx";
