@@ -144,7 +144,8 @@ if (FULL && homeOk) {
     await step(page, "4-版本切换与恢复", async () => {
       await page.getByTestId("version-card").filter({ hasText: "v1" }).first().click();
       await page.getByTestId("viewing-banner").waitFor({ timeout: 15_000 });
-      await page.getByRole("button", { name: "恢复此版本" }).click();
+      await page.getByTestId("viewing-banner").getByRole("button", { name: "恢复此版本" }).click();
+      await page.getByRole("dialog", { name: "恢复到 v1？" }).getByRole("button", { name: "恢复", exact: true }).click();
       await page.getByTestId("system-notice").filter({ hasText: "已恢复到 v1" }).first().waitFor({ timeout: 30_000 });
     });
 
