@@ -31,7 +31,7 @@ export type WorkspaceAction =
   | { type: "project"; project: Partial<ProjectSummary> }
   | { type: "view/select_version"; version: VersionFull }
   | { type: "view/back_to_current" }
-  | { type: "restore/success"; currentVersion: VersionFull; message: MessageDTO | null }
+  | { type: "restore/success"; currentVersion: VersionFull; messages: MessageDTO[]; versions: VersionSummary[] }
   | { type: "qa/result"; message: MessageDTO | null; currentVersion: VersionFull | null; versionStatus?: { id: string; status: VersionSummary["status"] } };
 
 export function initState(detail: ProjectDetail): WorkspaceState {
@@ -57,12 +57,31 @@ function upsertMessage(list: MessageDTO[], m: MessageDTO): MessageDTO[] {
   return next;
 }
 
-function setVersionStatus(list: VersionSummary[], id: string, status: VersionSummary["status"]): VersionSummary[] {
-  return list.map((v) => (v.id === id ? { ...v, status } : v));
+function setVersionStatus(list: VersionSummary[], id: string, status: VersionSummary["status"], qaOutcome?: VersionSummary["qaOutcome"]): VersionSummary[] {
+  return list.map((v) => (v.id === id ? { ...v, status, qaOutcome: qaOutcome ?? v.qaOutcome } : v));
 }
 
-function toSummary(v: VersionFull): VersionSummary {
-  return { id: v.id, seq: v.seq, label: v.label, source: v.source, templateId: v.templateId, status: v.status, createdAt: v.createdAt };
+function toSummary(v: VersionFull, prompt: string | null): VersionSummary {
+  return {
+    id: v.id,
+    seq: v.seq,
+    label: v.label,
+    source: v.source,
+    templateId: v.templateId,
+    status: v.status,
+    createdAt: v.createdAt,
+    parentVersionId: v.parentVersionId,
+    restoredFromId: v.restoredFromId,
+    prompt: v.prompt ?? prompt,
+    qaOutcome: v.qaOutcome,
+    interrupted: v.interrupted,
+  };
+}
+
+const QA_OUTCOMES = ["pass", "fixing", "fixed", "rolled_back", "failed"] as const;
+function outcomeOf(m: MessageDTO | null): VersionSummary["qaOutcome"] | undefined {
+  const o = (m?.meta as { outcome?: string } | null)?.outcome;
+  return QA_OUTCOMES.find((x) => x === o);
 }
 
 function applySse(s: WorkspaceState, e: SseEvent): WorkspaceState {
@@ -87,7 +106,9 @@ function applySse(s: WorkspaceState, e: SseEvent): WorkspaceState {
     case "code_delta":
       return { ...s, stream: { text: s.stream.text + e.text, active: true } };
     case "version": {
-      const versions = [toSummary(e.version), ...s.versions.filter((v) => v.id !== e.version.id)].sort((a, b) => b.seq - a.seq);
+      // 版本时间线里的"需求原话"：同一 turn 的用户消息
+      const prompt = s.messages.find((m) => m.role === "user" && m.turnId === e.message.turnId)?.content ?? null;
+      const versions = [toSummary(e.version, prompt), ...s.versions.filter((v) => v.id !== e.version.id)].sort((a, b) => b.seq - a.seq);
       return {
         ...s,
         versions,
@@ -143,16 +164,19 @@ export function workspaceReducer(s: WorkspaceState, a: WorkspaceAction): Workspa
     case "restore/success":
       return {
         ...s,
+        versions: a.versions,
         currentVersion: a.currentVersion,
         viewing: null,
         project: { ...s.project, currentVersionId: a.currentVersion.id, currentSeq: a.currentVersion.seq, templateId: a.currentVersion.templateId },
-        messages: a.message ? upsertMessage(s.messages, a.message) : s.messages,
+        messages: a.messages.reduce(upsertMessage, s.messages),
+        versionTick: s.versionTick + 1,
       };
     case "qa/result": {
       let next = s;
       if (a.versionStatus) {
         const { id, status } = a.versionStatus;
-        next = { ...next, versions: setVersionStatus(next.versions, id, status), currentVersion: next.currentVersion?.id === id ? { ...next.currentVersion, status } : next.currentVersion };
+        const outcome = outcomeOf(a.message);
+        next = { ...next, versions: setVersionStatus(next.versions, id, status, outcome), currentVersion: next.currentVersion?.id === id ? { ...next.currentVersion, status } : next.currentVersion };
       }
       if (a.message) next = { ...next, messages: upsertMessage(next.messages, a.message) };
       if (a.currentVersion) {

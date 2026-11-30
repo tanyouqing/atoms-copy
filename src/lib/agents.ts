@@ -16,4 +16,5 @@ export const SOURCE_LABELS: Record<VersionSource, string> = {
   patch: "补丁",
   fix: "修复",
   manual: "手动",
+  restore: "恢复",
 };

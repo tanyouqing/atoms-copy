@@ -1,0 +1,1 @@
+ALTER TABLE `versions` ADD `restored_from_id` text;

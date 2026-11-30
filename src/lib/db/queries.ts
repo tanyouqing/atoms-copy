@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, max, ne, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { PmOutput } from "@/lib/agent/schemas";
 import { summarizeBuild, type AppSource, type BuildMeta } from "@/lib/build";
-import type { MessageDTO, MessageRole, MessageStatus, ProjectDetail, ProjectSummary, VersionFull, VersionSource, VersionStatus, VersionSummary } from "@/types/api";
+import type { MessageDTO, MessageRole, MessageStatus, ProjectDetail, ProjectSummary, QaMeta, VersionFull, VersionSource, VersionStatus, VersionSummary } from "@/types/api";
 import type { RuntimeError } from "@/types/runtime";
 import { getDb } from "./index";
 import { llmCalls, messages, projects, usageEvents, versions, visitors } from "./schema";
@@ -33,8 +33,26 @@ export function toProjectSummary(p: ProjectRow, currentSeq: number | null): Proj
   return { id: p.id, title: p.title, templateId: p.templateId, currentSeq, isPublic: p.isPublic, updatedAt: p.updatedAt };
 }
 
-export function toVersionSummary(v: Omit<VersionRow, "html" | "configJson" | "planJson" | "errorsJson" | "filesJson" | "buildJson">): VersionSummary {
-  return { id: v.id, seq: v.seq, label: v.label, source: v.source, templateId: v.templateId, status: v.status, createdAt: v.createdAt };
+type VersionHead = Omit<VersionRow, "html" | "configJson" | "planJson" | "errorsJson" | "filesJson" | "buildJson">;
+
+/** 时间线附加信息（需求原话、测试员结论、是否被中断），由 listVersionSummaries 从消息表补齐。 */
+export type VersionTimelineInfo = Pick<VersionSummary, "prompt" | "qaOutcome" | "interrupted">;
+
+const NO_TIMELINE_INFO: VersionTimelineInfo = { prompt: null, qaOutcome: null, interrupted: false };
+
+export function toVersionSummary(v: VersionHead, info: VersionTimelineInfo = NO_TIMELINE_INFO): VersionSummary {
+  return {
+    id: v.id,
+    seq: v.seq,
+    label: v.label,
+    source: v.source,
+    templateId: v.templateId,
+    status: v.status,
+    createdAt: v.createdAt,
+    parentVersionId: v.parentVersionId,
+    restoredFromId: v.restoredFromId,
+    ...info,
+  };
 }
 
 export function toVersionFull(v: VersionRow): VersionFull {
@@ -111,7 +129,40 @@ export function projectSummary(p: ProjectRow): ProjectSummary {
   return toProjectSummary(p, seqOf(p.currentVersionId));
 }
 
+const PROMPT_SUMMARY_LEN = 80;
+
+/**
+ * 版本时间线（docs/22）：版本摘要 + 每个版本的需求原话、测试员结论、是否被服务重启中断。
+ * 需求原话取同一 turn 的用户消息；结论取该版本最新的 qa_report 消息；中断看同一 turn 有没有 INTERRUPTED 错误。
+ */
 export function listVersionSummaries(projectId: string): VersionSummary[] {
+  const db = getDb();
+  const msgs = db
+    .select({ turnId: messages.turnId, role: messages.role, kind: messages.kind, content: messages.content, metaJson: messages.metaJson, versionId: messages.versionId })
+    .from(messages)
+    .where(and(eq(messages.projectId, projectId), inArray(messages.role, ["user", "qa", "system"])))
+    .orderBy(asc(messages.createdAt))
+    .all();
+  const prompts = new Map<string, string>();
+  const outcomes = new Map<string, QaMeta["outcome"]>();
+  const interruptedTurns = new Set<string>();
+  for (const m of msgs) {
+    if (m.role === "user" && !prompts.has(m.turnId)) prompts.set(m.turnId, m.content.length > PROMPT_SUMMARY_LEN ? `${m.content.slice(0, PROMPT_SUMMARY_LEN)}…` : m.content);
+    else if (m.role === "qa" && m.versionId) {
+      const o = parseJson<Partial<QaMeta>>(m.metaJson)?.outcome;
+      if (o) outcomes.set(m.versionId, o);
+    } else if (m.role === "system" && m.kind === "error" && parseJson<{ code?: string }>(m.metaJson)?.code === "INTERRUPTED") interruptedTurns.add(m.turnId);
+  }
+  return listVersionHeads(projectId).map((v) =>
+    toVersionSummary(v, {
+      prompt: v.source === "restore" ? null : (prompts.get(v.turnId) ?? null),
+      qaOutcome: outcomes.get(v.id) ?? null,
+      interrupted: interruptedTurns.has(v.turnId),
+    }),
+  );
+}
+
+function listVersionHeads(projectId: string): VersionHead[] {
   return getDb()
     .select({
       id: versions.id,
@@ -123,13 +174,13 @@ export function listVersionSummaries(projectId: string): VersionSummary[] {
       templateId: versions.templateId,
       status: versions.status,
       parentVersionId: versions.parentVersionId,
+      restoredFromId: versions.restoredFromId,
       createdAt: versions.createdAt,
     })
     .from(versions)
     .where(eq(versions.projectId, projectId))
     .orderBy(desc(versions.seq))
-    .all()
-    .map(toVersionSummary);
+    .all();
 }
 
 export function listMessages(projectId: string): MessageDTO[] {
@@ -203,6 +254,7 @@ export interface CreateVersionInput {
   status: VersionStatus;
   errors: RuntimeError[] | null;
   parentVersionId: string | null;
+  restoredFromId?: string | null;
   now?: number;
 }
 
@@ -228,6 +280,7 @@ export function createVersion(input: CreateVersionInput): VersionRow {
       status: input.status,
       errorsJson: input.errors && input.errors.length ? JSON.stringify(input.errors) : null,
       parentVersionId: input.parentVersionId,
+      restoredFromId: input.restoredFromId ?? null,
       createdAt: now,
     };
     tx.insert(versions).values(row).run();
@@ -248,6 +301,35 @@ export function setCurrentVersion(projectId: string, versionId: string) {
   const v = getVersion(versionId);
   if (!v || v.projectId !== projectId) throw new Error("版本不属于该项目");
   getDb().update(projects).set({ currentVersionId: versionId, templateId: v.templateId, updatedAt: Date.now() }).where(eq(projects.id, projectId)).run();
+}
+
+/**
+ * 恢复历史版本（docs/22）：不移动指针，而是用旧版本的代码新建一个版本作为当前版本（source=restore），
+ * 原来的当前版本留在历史里，所以恢复本身也能再恢复回去（可撤销）。
+ * 旧版本已经通过检查，产物（构建后的 HTML）原样复用，不重新构建，新版本直接记为 ok。
+ */
+export function restoreAsNewVersion(input: { projectId: string; from: VersionRow; now?: number }): { version: VersionRow; turnId: string } {
+  const { from } = input;
+  const project = getProjectById(input.projectId);
+  const turnId = newId();
+  const version = createVersion({
+    projectId: input.projectId,
+    turnId,
+    label: `恢复 v${from.seq}`,
+    source: "restore",
+    templateId: from.templateId,
+    config: parseJson<unknown>(from.configJson),
+    html: from.html,
+    files: parseJson<AppSource>(from.filesJson),
+    build: parseJson<BuildMeta>(from.buildJson),
+    plan: parseJson<PmOutput>(from.planJson),
+    status: "ok",
+    errors: null,
+    parentVersionId: project?.currentVersionId ?? null,
+    restoredFromId: from.id,
+    now: input.now,
+  });
+  return { version, turnId };
 }
 
 export function lastOkVersion(projectId: string, excludeId?: string): VersionRow | null {
