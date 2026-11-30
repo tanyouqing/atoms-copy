@@ -83,6 +83,8 @@ interface DeliverInput {
   parentVersionId: string | null;
   errors: RuntimeError[];
   fixRoundsUsed: number;
+  /** 构建沙箱故障（超时 / OOM / 崩溃，已重试仍失败）：界面上说明原因 */
+  infra?: boolean;
 }
 
 /** 构建失败的版本没有可运行的页面，存一个说明页（版本状态为 error，界面会回退到上一个可用版本）。 */
@@ -120,7 +122,7 @@ export function deliverVersion(d: DeliverInput, emit: Emit, msg: Messenger): Tur
   const qa = msg.start("qa", "qa_report", failed ? `发现 ${d.errors.length} 个问题` : "正在检查运行情况…", { meta, versionId: version.id });
   if (!failed) return { versionId: version.id, fixRoundsUsed: d.fixRoundsUsed };
 
-  const r = applyQaResult({ version, status: "error", errors: d.errors, qa: { outcome: "give_up", round: d.fixRoundsUsed, phase: "static" } });
+  const r = applyQaResult({ version, status: "error", errors: d.errors, qa: { outcome: "give_up", round: d.fixRoundsUsed, phase: "static", note: d.infra ? "构建沙箱异常（已自动重试一次）" : undefined } });
   if (r.message) emit({ type: "message_update", id: qa.id, patch: { status: r.message.status, content: r.message.content, meta: r.message.meta, finishedAt: r.message.finishedAt } });
   return { versionId: null, fixRoundsUsed: d.fixRoundsUsed };
 }
@@ -140,6 +142,7 @@ async function buildStep(env: StepEnv, source: AppSource, msg: Messenger) {
   const m = msg.start("engineer", "engineer_build", "正在沙箱中构建…");
   const r = await buildApp(source, env.signal);
   if (r.ok) msg.update(m.id, { status: "done", content: buildLine(r.meta), meta: summarizeBuild(r.meta) });
+  else if (r.infra) msg.update(m.id, { status: "error", content: `构建沙箱异常：${r.errors[0]?.message.replace(/^构建失败：/, "") ?? "未知错误"}（已重试一次）`, meta: { sandbox: r.sandbox, stats: r.stats, errors: r.errors, infra: true } });
   else msg.update(m.id, { status: "error", content: `构建发现 ${r.errors.length} 个问题`, meta: { sandbox: r.sandbox, stats: r.stats, errors: r.errors } });
   return r;
 }
@@ -148,7 +151,8 @@ async function buildStep(env: StepEnv, source: AppSource, msg: Messenger) {
 async function buildQa(env: StepEnv, source: AppSource, rounds: number, msg: Messenger, emit: Emit) {
   let r = await buildStep(env, source, msg);
   let fixed = false;
-  while (!r.ok && rounds < FIX_BUDGET) {
+  // 沙箱故障不是源码问题，交给模型修没有意义：直接按失败交付（回退到上一个可用版本）
+  while (!r.ok && !r.infra && rounds < FIX_BUDGET) {
     const errors = r.errors;
     rounds++;
     const qa = msg.start("qa", "qa_report", `发现 ${errors.length} 个问题，正在修复（第 ${rounds}/${FIX_BUDGET} 轮）`, { meta: { phase: "static", errors, round: rounds, outcome: "fixing" } satisfies QaMeta });
@@ -170,7 +174,7 @@ async function buildQa(env: StepEnv, source: AppSource, rounds: number, msg: Mes
     checkAborted(env.signal);
     r = await buildStep(env, source, msg);
   }
-  return { source, rounds, fixed, built: r.ok ? { html: r.html, build: r.meta } : null, errors: r.ok ? [] : r.errors };
+  return { source, rounds, fixed, built: r.ok ? { html: r.html, build: r.meta } : null, errors: r.ok ? [] : r.errors, infra: !r.ok && !!r.infra };
 }
 
 export interface TurnInput {
@@ -203,7 +207,7 @@ async function restyleDeliver(a: { input: TurnInput; current: VersionRow; source
   log.info("turn.restyle", { projectId: input.project.id, style: a.style.style, custom: !!a.style.custom });
   const qa = await buildQa({ signal: input.signal, ctx: { projectId: input.project.id, turnId: input.turnId } }, r.source, 0, msg, emit);
   return deliverVersion(
-    { projectId: input.project.id, turnId: input.turnId, source: qa.source, built: qa.built, versionSource: "config_edit", templateId: current.templateId, config: r.config, plan: a.plan, label: a.plan.versionLabel, parentVersionId: current.id, errors: qa.errors, fixRoundsUsed: qa.rounds },
+    { projectId: input.project.id, turnId: input.turnId, source: qa.source, built: qa.built, versionSource: "config_edit", templateId: current.templateId, config: r.config, plan: a.plan, label: a.plan.versionLabel, parentVersionId: current.id, errors: qa.errors, fixRoundsUsed: qa.rounds, infra: qa.infra },
     emit,
     msg,
   );
@@ -376,6 +380,7 @@ export async function runTurn(input: TurnInput, emit: Emit, msg: Messenger): Pro
       parentVersionId: current?.id ?? null,
       errors: qa.errors,
       fixRoundsUsed: qa.rounds,
+      infra: qa.infra,
     },
     emit,
     msg,

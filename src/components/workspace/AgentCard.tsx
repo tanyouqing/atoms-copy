@@ -83,12 +83,12 @@ function PmBody({ m }: { m: MessageDTO }) {
 }
 
 interface BuildMetaView {
-  sandbox?: { kind?: string; fallback?: boolean; image?: string; containerId?: string; ms?: number; limits?: Record<string, string | number | boolean> } | null;
+  sandbox?: { kind?: string; fallback?: boolean; image?: string; containerId?: string; ms?: number; retries?: number; busyWaits?: number; timedOut?: boolean; oomKilled?: boolean; limits?: Record<string, string | number | boolean> } | null;
   stats?: { esbuild?: string; node?: string; files?: number; inputBytes?: number; outputBytes?: number } | null;
   errors?: { message: string; file?: string; line?: number }[];
 }
 
-const LIMIT_TEXT: Record<string, string> = { network: "网络", memoryMb: "内存上限（MB）", cpus: "CPU", pids: "进程数上限", readOnlyRootfs: "只读根文件系统", user: "运行用户", capDrop: "移除的权限", timeoutMs: "超时（毫秒）" };
+const LIMIT_TEXT: Record<string, string> = { network: "网络", memoryMb: "内存上限（MB）", cpus: "CPU", pids: "进程数上限", readOnlyRootfs: "只读根文件系统", user: "运行用户", capDrop: "移除的权限", timeoutMs: "超时（毫秒）", noNewPrivileges: "禁止提权", seccomp: "seccomp", tmpfsMb: "/tmp 容量（MB）", dockerApi: "Docker 访问" };
 
 /** 构建卡片：在哪个沙箱里构建、隔离限制、产物大小（docs/19）。 */
 function BuildDetails({ meta }: { meta: BuildMetaView }) {
@@ -101,12 +101,16 @@ function BuildDetails({ meta }: { meta: BuildMetaView }) {
         {tag && <span className={cn("rounded-full px-2 py-0.5 font-medium", sb?.kind === "docker" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")} data-testid="build-sandbox">{tag}</span>}
         <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600">React 18 · esbuild{st?.esbuild ? ` ${st.esbuild}` : ""}</span>
         {sb?.kind === "docker" && sb.limits?.network === "none" && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600">无网络</span>}
+        {!!sb?.retries && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">沙箱异常后自动重试 {sb.retries} 次</span>}
+        {!!sb?.busyWaits && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600">排队 {sb.busyWaits} 次</span>}
       </div>
       {(sb || st) && (
         <Collapsible label="查看构建详情">
           <div className="space-y-0.5">
             {sb?.image && <div>镜像：{sb.image}</div>}
             {sb?.containerId && <div>容器：{sb.containerId.slice(0, 12)}（构建完即删除）</div>}
+            {sb?.timedOut && <div>结果：超时被强制停止</div>}
+            {sb?.oomKilled && <div>结果：内存超限被终止</div>}
             {sb?.limits &&
               Object.entries(sb.limits).map(([k, v]) => (
                 <div key={k}>

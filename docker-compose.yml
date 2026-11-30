@@ -18,10 +18,14 @@ services:
     restart: unless-stopped
     expose:
       - "3000"
+    networks:
+      - default # 访问 DeepSeek、被 nginx 反代
+      - build # 只用来调用 runner
     depends_on:
       - runner
-  # 构建调度服务：整个系统里只有它能访问 Docker，只在内部网络暴露一个 POST /build 接口。
-  # 它为每次构建新建一个无网络、只读、非 root、限内存 / CPU / 进程数的一次性容器（镜像同为 atoms-sandbox）。
+  # 构建调度服务：只在内部 build 网络暴露 POST /build，只有 app 能访问。
+  # 它自己没有 Docker socket，也不是 root：经 docker-gate 为每次构建新建一个
+  # 无网络、只读、非 root、限内存 / CPU / 进程数的一次性容器（镜像同为 atoms-sandbox，docs/19、docs/20）。
   runner:
     build:
       context: ./sandbox
@@ -29,24 +33,57 @@ services:
         NPM_REGISTRY: ${NPM_REGISTRY:-}
     image: atoms-sandbox:latest
     command: ["node", "/opt/sandbox/runner.mjs"]
-    # 访问 /var/run/docker.sock 需要 root；runner 自身不执行任何用户代码
-    user: "0:0"
+    user: "1000:1000"
     environment:
       SANDBOX_IMAGE: atoms-sandbox:latest
+      DOCKER_GATE_URL: http://docker-gate:2375
       RUNNER_TOKEN: ${RUNNER_TOKEN:-}
       # 每个构建容器的上限（docs/19 §3.1）；小内存服务器可以调低内存或并发
       SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-512}
       SANDBOX_CPUS: ${SANDBOX_CPUS:-1}
       SANDBOX_TIMEOUT_MS: ${SANDBOX_TIMEOUT_MS:-20000}
       RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-2}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
     read_only: true
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
     restart: unless-stopped
     expose:
       - "7070"
+    networks:
+      - build
+      - dockerapi
+    depends_on:
+      - docker-gate
+  # Docker API 策略闸门：整个系统里只有它挂载 Docker socket（docs/20 §2）。
+  # 只放行"创建符合 sandbox/spec.mjs 策略的构建容器"及其 start / wait / kill / logs / rm，
+  # 特权容器、挂载宿主机目录、exec、拉镜像、操作其他容器等一律 403。
+  # 只在内部 dockerapi 网络监听，只有 runner 能访问；root 只是为了打开 socket，所有 capability 都去掉了。
+  docker-gate:
+    build:
+      context: ./sandbox
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+    image: atoms-sandbox:latest
+    command: ["node", "/opt/sandbox/docker-gate.mjs"]
+    user: "0:0"
+    environment:
+      SANDBOX_IMAGE: atoms-sandbox:latest
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 32
+    restart: unless-stopped
+    expose:
+      - "2375"
+    networks:
+      - dockerapi
   nginx:
     image: nginx:1.27-alpine
     ports:
@@ -60,3 +97,12 @@ services:
     depends_on:
       - app
     restart: unless-stopped
+
+networks:
+  default: {}
+  # app ↔ runner。internal：不能访问外网
+  build:
+    internal: true
+  # runner ↔ docker-gate。internal：不能访问外网
+  dockerapi:
+    internal: true
