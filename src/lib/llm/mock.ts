@@ -59,6 +59,10 @@ function pm(ctx: Extract<MockCtx, { kind: "pm" }>): unknown {
   if (ctx.hasCurrent && /改成绿色|改色|主色/.test(p)) {
     return { ...base, intent: "config_edit", templateId: ctx.currentTemplateId, appName: "每日习惯打卡", versionLabel: "主色改为绿色", reply: "好的，我会把应用的主色改成绿色，其余内容保持不变。", features: ["主色改为绿色"], changes: ["theme.primary 改为 emerald"], themeColor: "emerald" };
   }
+  // 模拟模型在修改时引用了外部图片（国内常见被墙 / 很慢的图床）：页面已渲染，但 load 事件迟迟不来
+  if (ctx.hasCurrent && p.includes("封面图")) {
+    return { ...base, intent: "code_patch", templateId: ctx.currentTemplateId, appName: "每日习惯打卡", versionLabel: "增加封面图", reply: "好的，我会在页面左下角加一张封面图。", features: ["封面图"], changes: ["在页面左下角加一张封面图"], themeColor: ctx.currentTheme ?? "indigo" };
+  }
   if (ctx.hasCurrent && p.includes("导出")) {
     return { ...base, intent: "code_patch", templateId: ctx.currentTemplateId, appName: "每日习惯打卡", versionLabel: "增加导出按钮", reply: "好的，我会在页面上加一个导出按钮，把数据导出为 JSON 文件。", features: ["导出数据"], changes: ["在页面底部增加一个导出按钮"], themeColor: ctx.currentTheme ?? "indigo" };
   }
@@ -98,7 +102,7 @@ export function mockStream(ctx: MockCtx): string[] {
     const file = isBrokenHard(ctx.prompt) ? "broken-hard.jsx" : isBroken(ctx.prompt) ? "broken.jsx" : "free.jsx";
     return split(fixture(file), 20);
   }
-  if (ctx.kind === "patch") return split(fixture("patch.txt"), 4);
+  if (ctx.kind === "patch") return split(fixture(ctx.prompt.includes("封面图") ? "patch-image.txt" : "patch.txt"), 4);
   if (ctx.kind === "fix") {
     if (ctx.code.includes("undefinedFunctionCallHard();")) return [fixture("fix-hard.txt")];
     return [fixture("fix.txt")];

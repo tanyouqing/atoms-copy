@@ -94,19 +94,24 @@ console.error = function(){ try { report({ type: "console", message: Array.proto
 ### 4.3 就绪信号
 
 ```js
-window.addEventListener("load", function(){
-  setTimeout(function(){
-    var body = document.body;
-    var elementCount = body ? body.querySelectorAll("*").length : 0;
-    var textLength = body ? (body.innerText || "").trim().length : 0;
-    var hasCanvas = !!document.querySelector("canvas");
-    var blank = elementCount < 5 && textLength < 10 && !hasCanvas;
-    parent.postMessage({ channel: A.channel, type: "atoms:ready", errors: collected, blank: blank, elementCount: elementCount }, "*");
-  }, 1500);
+var readySent = false;
+function sendReady(force) {
+  if (readySent) return;
+  // elementCount / textLength / hasCanvas 同前；blank = elementCount < 5 && textLength < 10 && !hasCanvas
+  if (blank && !force) return;
+  readySent = true;
+  send({ type: "atoms:ready", errors: collected, blank: blank, elementCount: elementCount });
+}
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(function () { sendReady(false); }, 1500);
+  setTimeout(function () { sendReady(true); }, 8000);
 });
+window.addEventListener("load", function () { setTimeout(function () { sendReady(true); }, 1500); });
 ```
 
-1500ms 给 Tailwind Browser 编译样式和应用初始化留出时间。
+1500ms 给 Tailwind Browser 编译样式和应用初始化留出时间。每个页面只上报一次。
+
+**不只等 `load`**：`load` 要等页面里所有图片、字体、样式表加载完。生成的应用偶尔会引用外部图片或字体（国内访问常被墙或很慢），这时页面早已渲染、可以点击，`load` 却要几十秒才来，测试员等满 25 秒判"页面加载超时"，让工程师白修一轮。所以 DOM 解析完 1500ms 后页面不空就上报；页面还空着时等 `load` 后 1500ms，最晚 DOM 解析完 8 秒按当时状态上报（这时仍空白即判"内容为空"）。死循环等同步卡死时这些定时器都不会执行，仍由父页面的 25 秒超时兜底。回归用例：`tests/e2e/14-ready-after-modify.spec.ts`。
 
 ### 4.4 其他
 
