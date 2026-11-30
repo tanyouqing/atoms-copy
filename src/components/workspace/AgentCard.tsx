@@ -90,7 +90,7 @@ interface BuildMetaView {
 
 const LIMIT_TEXT: Record<string, string> = { network: "网络", memoryMb: "内存上限（MB）", cpus: "CPU", pids: "进程数上限", readOnlyRootfs: "只读根文件系统", user: "运行用户", capDrop: "移除的权限", timeoutMs: "超时（毫秒）" };
 
-/** 构建卡片：在哪个沙箱里构建、隔离限制、产物大小（docs/17）。 */
+/** 构建卡片：在哪个沙箱里构建、隔离限制、产物大小（docs/19）。 */
 function BuildDetails({ meta }: { meta: BuildMetaView }) {
   const sb = meta.sandbox;
   const st = meta.stats;

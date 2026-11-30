@@ -81,7 +81,7 @@ const sharedCss = (id?: TemplateId) => [readCached("_shared/base.css"), id && ex
 export const kitSource = () => readCached(`_shared/${KIT_FILE}`);
 
 /**
- * 模板应用的 React 源码（docs/17 §2.1）：App.jsx（模板页面，可被补丁修改）+ kit.jsx（共享组件库，只读），
+ * 模板应用的 React 源码（docs/19 §2.1）：App.jsx（模板页面，可被补丁修改）+ kit.jsx（共享组件库，只读），
  * 外壳里放 Tailwind 源样式、主题样式与 APP_CONFIG。
  */
 export function templateSource(id: TemplateId, config: unknown, now: Date = new Date()): AppSource & { config: unknown } {
@@ -92,7 +92,7 @@ export function templateSource(id: TemplateId, config: unknown, now: Date = new 
 }
 
 /**
- * 自由生成的应用（docs/17 §2.3）：模型只写 App.jsx，和模板共用 kit.jsx、基础样式与主题，
+ * 自由生成的应用（docs/19 §2.3）：模型只写 App.jsx，和模板共用 kit.jsx、基础样式与主题，
  * 所以换风格只需要换外壳里的主题，不必改代码。
  */
 export function freeSource(a: { code: string; title: string; language: "zh-CN" | "en"; themeColor: string; style: StylePick }): AppSource {

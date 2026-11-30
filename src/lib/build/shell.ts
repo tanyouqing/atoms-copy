@@ -1,7 +1,7 @@
 import { CHARTJS_CDN, PIXEL_FONT_CSS, REACT_CDN, REACT_DOM_CDN, REACT_VERSION, TAILWIND_CDN } from "@/lib/vendor";
 
 /**
- * 构建产物的页面外壳（docs/17 §2.2）。构建容器把打包后的 JS 放进 BUNDLE_PLACEHOLDER 所在行，
+ * 构建产物的页面外壳（docs/19 §2.2）。构建容器把打包后的 JS 放进 BUNDLE_PLACEHOLDER 所在行，
  * 并返回打包代码的起始行号，用于把预览里的报错行号映射回源码。
  * 外壳里的脚本都在 vendor 白名单内；React 以 UMD 形式加载，构建时 react / react-dom 映射到 window.React / window.ReactDOM。
  */

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 生成应用的构建脚本（docs/17）。在一次性的 Docker 容器里运行（无网络、只读根文件系统、非 root），
+ * 生成应用的构建脚本（docs/19）。在一次性的 Docker 容器里运行（无网络、只读根文件系统、非 root），
  * 本地开发 / CI 时也可以直接作为子进程运行，输入输出协议相同：
  *
  *   输入：环境变量 ATOMS_JOB = base64(gzip(JSON))，没有时从 stdin 读 JSON

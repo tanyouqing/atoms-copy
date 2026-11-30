@@ -107,7 +107,7 @@ atoms-demo/
    │  │  ├─ schemas.ts           # PM 输出等 zod schema
    │  │  ├─ patch.ts             # SEARCH/REPLACE 解析与应用
    │  │  └─ extract.ts           # 从模型输出中提取 JSON / JSX
-   │  ├─ build/                 # React 构建（docs/17）
+   │  ├─ build/                 # React 构建（docs/19）
    │  │  ├─ index.ts             # buildApp：源码检查 → 构建沙箱 → 页面
    │  │  ├─ client.ts            # docker（runner）/ local（子进程）两种构建方式
    │  │  ├─ shell.ts             # 页面外壳（Tailwind、React UMD、主题、配置）

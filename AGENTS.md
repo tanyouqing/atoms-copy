@@ -26,7 +26,7 @@
 | 10 | [docs/10-deployment.md](docs/10-deployment.md) | Dockerfile、Compose、Nginx、环境变量、内存不足方案、备份 | T0.5、每次部署 |
 | 13 | [docs/13-test-acceptance.md](docs/13-test-acceptance.md) | 单元 / E2E 用例、真实模型冒烟、验收总表、提交清单 | 每个阶段结束 |
 | 14 | [docs/14-readme-outline.md](docs/14-readme-outline.md) | README（对外说明文档）大纲 | T7.1 |
-| 17 | [docs/17-react-build-sandbox.md](docs/17-react-build-sandbox.md) | **React 生成物与服务端 Docker 构建沙箱**（优先于 04/07/08/09 中的旧描述） | 改生成、构建、预览前 |
+| 19 | [docs/19-react-build-sandbox.md](docs/19-react-build-sandbox.md) | **React 生成物与服务端 Docker 构建沙箱**（优先于 04/07/08/09 中的旧描述） | 改生成、构建、预览前 |
 | 18 | [docs/18-deploy-react-sandbox.md](docs/18-deploy-react-sandbox.md) | 上线 React + 构建沙箱的服务器步骤 | 部署 |
 
 ## 3. 不可违反的规则
@@ -34,7 +34,7 @@
 1. **沙箱**：预览 iframe 永远不加 `allow-same-origin`。
 2. **模型**：只调用 `DEEPSEEK_MODEL`（默认 `deepseek-flash`），Base URL `https://api.deepseek.com`，每个请求体注入 `thinking: {type: "disabled"}`。模型名、地址、Key 只从环境变量读。
 3. **密钥**：API Key 只在服务端；不提交 `.env`、`data/`；日志不打印 Key 和提示词全文。
-4. **生成物**：React 18 应用（模型只写 `App.jsx`，只能导入 `react` 与只读的 `kit.jsx`），在服务端一次性 Docker 容器里用 esbuild 构建为单文件 HTML（docs/17）；外部脚本只允许 `src/lib/vendor.ts` 白名单（Tailwind Browser、React UMD、Chart.js），外部样式表只允许其中的像素字体；无网络请求。
+4. **生成物**：React 18 应用（模型只写 `App.jsx`，只能导入 `react` 与只读的 `kit.jsx`），在服务端一次性 Docker 容器里用 esbuild 构建为单文件 HTML（docs/19）；外部脚本只允许 `src/lib/vendor.ts` 白名单（Tailwind Browser、React UMD、Chart.js），外部样式表只允许其中的像素字体；无网络请求。
 5. **提示词**：只放在 `src/lib/agent/prompts/`，内容以 07 文档中的原文为准；改动提示词需同步更新 07。
 6. **模型输出不可信**：所有 JSON 用 zod 校验；意图按 07 §2 规则修正；App.jsx 必须过源码检查与沙箱构建。
 7. **修复预算**：每个 turn 最多 4 轮修复；用尽则回退到最近 `ok` 版本，没有则提示重新生成。

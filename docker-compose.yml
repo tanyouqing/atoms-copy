@@ -9,7 +9,7 @@ services:
     env_file: .env
     environment:
       DATABASE_PATH: /app/data/app.db
-      # 生成的 React 应用交给 runner 在一次性 Docker 容器里构建（docs/17）；runner 不可用时退回本机进程构建
+      # 生成的 React 应用交给 runner 在一次性 Docker 容器里构建（docs/19）；runner 不可用时退回本机进程构建
       BUILD_MODE: ${BUILD_MODE:-docker}
       BUILD_RUNNER_URL: http://runner:7070
       BUILD_FALLBACK: ${BUILD_FALLBACK:-local}
@@ -34,7 +34,7 @@ services:
     environment:
       SANDBOX_IMAGE: atoms-sandbox:latest
       RUNNER_TOKEN: ${RUNNER_TOKEN:-}
-      # 每个构建容器的上限（docs/17 §3.1）；小内存服务器可以调低内存或并发
+      # 每个构建容器的上限（docs/19 §3.1）；小内存服务器可以调低内存或并发
       SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-512}
       SANDBOX_CPUS: ${SANDBOX_CPUS:-1}
       SANDBOX_TIMEOUT_MS: ${SANDBOX_TIMEOUT_MS:-20000}
