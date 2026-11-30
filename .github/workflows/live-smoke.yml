@@ -1,0 +1,75 @@
+# 线上冒烟测试：从 GitHub 机房用真实 Chromium 打开线上站点，用真实模型生成 2048 小游戏和待办清单，
+# 每个应用验证六项核心行为（生成、实时预览、交互、刷新持久化、追问修改、版本恢复），脚本见 scripts/live-smoke.mjs。
+#
+# 会真实调用 DeepSeek（每次约 4 轮生成，几分钱），所以：
+# - 不在 PR 上跑，不参与合并门禁（门禁是 ci.yml 的 check / sandbox，全部 mock）；
+# - 每天只定时跑一次，选在 DeepSeek 非高峰时段；另外可在 Actions 页面手动触发；
+# - 不在推送到 main 后自动跑：线上是手动部署的，push 时线上还是旧版本，测了也说明不了这次提交；
+#   部署完成后到 Actions → Live smoke → Run workflow 手动跑一次即可。
+# 结果：运行的 Summary 页面有报告表格；截图、report.md / report.json 在 Artifacts 里。定时运行失败时 GitHub 会邮件通知。
+name: Live smoke
+
+on:
+  schedule:
+    # 每天 UTC 22:30（北京时间 06:30），DeepSeek 非高峰时段
+    - cron: "30 22 * * *"
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "线上地址"
+        required: true
+        default: "https://118.196.109.22"
+        type: string
+      apps:
+        description: "要生成的应用（逗号分隔：2048,todo）"
+        required: false
+        default: "2048,todo"
+        type: string
+
+permissions:
+  contents: read
+
+# 同一时间只跑一个，不取消正在跑的（取消会浪费已经花掉的模型调用）
+concurrency:
+  group: live-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SMOKE_URL: ${{ inputs.url || 'https://118.196.109.22' }}
+      SMOKE_APPS: ${{ inputs.apps || '2048,todo' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright (no full npm ci needed)
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null
+          npm i playwright@1.63.0 >/dev/null
+          npx playwright install --with-deps chromium
+
+      - name: Network probe
+        run: |
+          curl -sS -o /dev/null -w 'home: HTTP %{http_code}, total %{time_total}s\n' --max-time 30 "$SMOKE_URL/"
+          curl -sS --max-time 30 "$SMOKE_URL/api/health"; echo
+
+      - name: Live smoke (real model, 2048 + to-do)
+        run: |
+          # ESM 按脚本所在目录找依赖，所以把脚本放到装了 playwright 的目录里运行
+          cp scripts/live-smoke.mjs /tmp/pw/
+          node /tmp/pw/live-smoke.mjs --url "$SMOKE_URL" --apps "$SMOKE_APPS" --out "$GITHUB_WORKSPACE/live-smoke"
+
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-smoke
+          path: live-smoke/
+          retention-days: 30
+          if-no-files-found: ignore

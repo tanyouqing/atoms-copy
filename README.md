@@ -1,13 +1,23 @@
 # Atoms Demo
 
 [![CI](https://github.com/tanyouqing/atoms-copy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tanyouqing/atoms-copy/actions/workflows/ci.yml)
+[![Live smoke](https://github.com/tanyouqing/atoms-copy/actions/workflows/live-smoke.yml/badge.svg)](https://github.com/tanyouqing/atoms-copy/actions/workflows/live-smoke.yml)
+[![Remote browser check](https://github.com/tanyouqing/atoms-copy/actions/workflows/remote-check.yml/badge.svg)](https://github.com/tanyouqing/atoms-copy/actions/workflows/remote-check.yml)
 
-用一句话描述你的应用，一支可见的 AI 团队（产品经理 Mia、工程师 Leo、测试员 Iris）在几十秒内交付一个可交互、可分享的 **React 应用**：源码在服务端的一次性 Docker 容器里构建，产物在沙箱 iframe 里实时预览。
+用一句话描述你的应用，一支可见的 AI 团队（产品经理 Mia、工程师 Leo、测试员 Iris）在几十秒内交付一个可交互、可分享的 **React 应用**：源码在服务端的一次性 Docker 容器里构建（只能经 docker-gate 白名单创建），产物在沙箱 iframe 里实时预览；每个版本都可以预览、对比和非破坏式恢复。
 
+| 工作流 | 什么时候跑 | 验证什么 | 是否调用真实模型 |
+|---|---|---|---|
+| [CI](https://github.com/tanyouqing/atoms-copy/actions/workflows/ci.yml) · `check` | 每个 PR、推送到 main | lint、类型检查、单元测试、生产构建、25 个 E2E（`LLM_MOCK=1`） | 否 |
+| [CI](https://github.com/tanyouqing/atoms-copy/actions/workflows/ci.yml) · `sandbox` | 每个 PR、推送到 main | 真实 Docker 上的 55 项隔离证明 + 经 docker-gate 的真实容器构建 | 否 |
+| [Live smoke](https://github.com/tanyouqing/atoms-copy/actions/workflows/live-smoke.yml) | 每天一次（北京时间 06:30）、手动 | 在线上站点用真实浏览器生成 2048 和待办清单，各验证六项核心行为 | 是，每次约 4 轮生成，几分钱；不参与 PR 门禁 |
+| [Remote browser check](https://github.com/tanyouqing/atoms-copy/actions/workflows/remote-check.yml) | 手动 | 任意地址的首页可达性与截图（可选完整流程） | 可选 |
 
 ## 在线体验
 
-- 在线链接：`http://118.196.109.22/`
+- 在线链接：**<https://118.196.109.22/>**（Let's Encrypt IP 证书，浏览器直接打开；`http://` 仍可用）
+- 健康检查：<https://118.196.109.22/api/health>（`build.runner.dockerApi` 为 `gate` 表示构建走 docker-gate 沙箱）
+- 线上是否可用：看上面的 Live smoke 徽章，最近一次运行的 Summary 有六项核心行为的报告与截图
 - 推荐试玩：
   1. 点首页示例"习惯打卡"，生成后说"把主色改成橙色，标题改成喝水小助手"
   2. "做一个跑步数据仪表盘，展示本月跑量、配速趋势和每周对比"
@@ -42,21 +52,22 @@
 ## 实现思路
 
 ```
-浏览器                                     服务器（Docker Compose）
-┌─────────────────────────────┐          ┌──────────────────────────────────────┐
-│ 首页 / 工作台 / 分享页 (React) │  HTTP    │ nginx :80                              │
-│ 预览 iframe（sandbox）        │ ───────▶ │   └─▶ app :3000 (Next.js standalone)   │
-│   └─ 注入的 runtime 脚本      │   SSE    │        ├─ Route Handlers (/api/*)      │
-│      ├ 报错 → postMessage    │ ◀─────── │        ├─ 智能体流水线 (src/lib/agent)  │
-│      └ storage → postMessage │          │        ├─ React 源码 (templates/*/App.jsx) │
-└─────────────────────────────┘          │        └─ SQLite (./data/app.db)        │
-                                         │   runner :7070（uid 1000，无 socket）    │
-                                         │     └─▶ docker-gate（唯一挂 socket，     │
-                                         │          按请求体白名单放行）           │
-                                         │       └─▶ 每次构建一个一次性容器        │
-                                         │         esbuild · 无网络 · 只读 · 非 root │
-                                         └──────────────┬───────────────────────┘
-                                                        ▼ DeepSeek API (deepseek-flash)
+浏览器                                   服务器（Docker Compose，单机）
+┌──────────────────────────────┐        ┌────────────────────────────────────────────────┐
+│ 首页 / 工作台 / 分享页 (React) │ HTTPS  │ nginx :443 / :80（Let's Encrypt IP 证书）        │
+│ 预览 iframe（sandbox，         │ ─────▶ │   └─▶ app :3000  Next.js standalone             │
+│   不含 allow-same-origin）     │  SSE   │        ├─ /api/*、智能体流水线 (src/lib/agent)  │
+│   └─ 注入的 runtime 脚本       │ ◀───── │        ├─ SQLite (./data/app.db)               │
+│      ├ 报错 / ready → 父页面   │        │        └─▶ runner :7070（build 内部网络）      │
+│      └ localStorage 垫片       │        │              uid 1000，不挂 Docker socket       │
+└──────────────────────────────┘        │              └─▶ docker-gate（dockerapi 内部网络）│
+                                        │                   唯一挂 socket，按请求体白名单放行 │
+                                        │                   └─▶ 每次构建一个一次性容器       │
+                                        │                        esbuild · 无网络 · 只读根    │
+                                        │                        非 root · 无 capability     │
+                                        │                        512MB / 1 CPU / 64 进程 / 20s │
+                                        └──────────────────────┬─────────────────────────┘
+                                                               ▼ DeepSeek API（deepseek-flash）
 ```
 
 一次生成：**Mia**（结构化 JSON：意图、模板、功能点）→ **Leo**（填模板配置 / 自由编写 App.jsx / SEARCH-REPLACE 补丁 → 在 Docker 沙箱里构建）→ **Iris**（构建报错与浏览器运行时报错 → 自动修复 ≤ 4 轮 → 仍失败回退到上一个通过的版本）。
@@ -66,6 +77,29 @@
 - **可验证的隔离与恢复**（[docs/20](docs/20-isolation-and-recovery.md)）：只有 `docker-gate` 挂载 Docker socket，它按请求体白名单只放行"创建符合策略的构建容器"，特权容器、挂载宿主机、exec 等一律 403；`scripts/sandbox-isolation.mjs` 在真实 Docker 上用死循环、联网、写宿主机、fork 炸弹、内存耗尽等恶意代码验证 55 项隔离，CI 的 `sandbox` 任务每个 PR 都跑。沙箱超时 / OOM 自动重试一次、runner 忙时退避、最终失败回退到上一个可用版本并在卡片上说明；服务重启后被打断的生成会标记为中断并可一键重试。
 - 编排：Vercel AI SDK（`generateText` / `streamText`）+ 手写 TypeScript 状态机（`src/lib/agent/pipeline.ts`）。每一步都写 `messages` 表并通过 SSE 推给前端，UI 卡片完全由消息驱动，所以刷新后能原样恢复。
 - 运行时 QA 发生在浏览器：iframe 里注入的 runtime 上报 `ready` 和报错，`useAutoFix` 决定通过、修复还是放弃；放弃时服务端在同一事务里回退。
+
+## 隔离、恢复与版本
+
+三件事都有自动化证据，不靠口头描述。
+
+**隔离**（[docs/20 §1–4](docs/20-isolation-and-recovery.md)）
+
+- 生成的代码在两层里运行：构建在服务端一次性 Docker 容器里（无网络、只读根文件系统、uid 1000、去掉全部 capability、no-new-privileges、默认 seccomp、512MB / 1 CPU / 64 进程 / 20 秒），运行在浏览器沙箱 iframe 里（永不加 `allow-same-origin`）。
+- Docker socket 只挂给 `docker-gate`，它检查请求体，只放行"创建符合策略的构建容器"；特权容器、挂载宿主机、加 capability、exec 一律 403。runner 和 app 都拿不到 socket。
+- 证据：[`scripts/sandbox-isolation.mjs`](scripts/sandbox-isolation.mjs) 用死循环、联网、写宿主机、fork 炸弹、内存耗尽、提权等恶意代码跑 55 项检查，CI 的 `sandbox` 任务每个 PR 都跑，报告在该次运行的 Summary 和 `sandbox-isolation-report` 附件里；本地一次完整输出见 [docs/evidence/sandbox-isolation-local.md](docs/evidence/sandbox-isolation-local.md)。gate 策略另有 [`tests/unit/docker-gate.test.ts`](tests/unit/docker-gate.test.ts)，访客之间的数据隔离见 [E2E 10](tests/e2e/10-isolation.spec.ts)。Live smoke 每次还会检查线上 `/api/health` 走的是 gate、每个版本确实在 Docker 沙箱里构建、iframe 不含 `allow-same-origin`。
+
+**异常恢复**（[docs/20 §5](docs/20-isolation-and-recovery.md)）
+
+- 源码报错（带 App.jsx 行号）交给工程师修，最多 4 轮；仍失败就回退到最近一个通过的版本，坏版本留在历史里。
+- 沙箱故障（超时、OOM、没有输出）不交给模型修：原样重试一次，仍失败直接回退；runner 忙时退避重试；沙箱不可用时可降级为本机进程构建并在卡片上标出。
+- 服务重启后，被打断的生成标为"中断"并给一键重试，不自动续跑（避免重复扣费）。
+- 证据：[`tests/unit/recovery.test.ts`](tests/unit/recovery.test.ts)（超时重试、OOM、503 退避、降级、重启清理）、[E2E 05 自动修复](tests/e2e/05-autofix.spec.ts)、[E2E 06 修复失败回退](tests/e2e/06-rollback.spec.ts)、[E2E 11 停止](tests/e2e/11-stop.spec.ts)。
+
+**版本**（[docs/22](docs/22-version-restore.md)）
+
+- 版本时间线显示每个版本的时间、需求原话和状态（通过 / 修复后通过 / 未通过已回退 / 中断）；可以只读预览旧版本、看代码 diff 和改动摘要。
+- 恢复是非破坏式的：确认后把旧版本复制成新的当前版本，原来的版本还在，所以恢复本身也能撤销；刷新后结果不变；手机可用。
+- 证据：[E2E 07](tests/e2e/07-versions.spec.ts)（时间线 → 预览 → 对比 → 确认恢复 → 刷新 → 撤销）、[E2E 12](tests/e2e/12-mobile.spec.ts)（手机），以及 Live smoke 在线上对两个真实生成的应用各做一次"追问修改 → 恢复首个版本 → 刷新"。
 
 ## 关键取舍
 
@@ -120,7 +154,7 @@
 3. 点选编辑：在预览里点元素直接提修改，补丁定位更准。
 4. 竞速模式：同一需求多模型并行，用户择优。
 5. 生成应用自带后端与数据库（类 Atoms Cloud）。
-6. 迁移到 LangGraph 做可恢复长流程；配置域名与 HTTPS。
+6. 迁移到 LangGraph 做可恢复长流程；配置域名（HTTPS 已用 IP 证书启用）。
 7. 一键部署到独立子域名、团队协作与计费（对齐 Atoms 的发布与商业化能力）。
 
 ## 本地运行
@@ -131,20 +165,22 @@ cp .env.example .env        # 填 DEEPSEEK_API_KEY；没有 Key 可设 LLM_MOCK=
 npm ci && npm run dev       # http://localhost:3000
 ```
 
-Docker：`mkdir -p data && sudo chown 1001:1001 data && docker compose up -d --build`，然后访问 `http://<IP>`。部署细节、内存不足方案、备份见 [docs/10-deployment.md](docs/10-deployment.md)；启用 HTTPS 与浏览器访问排查见 [docs/16-browser-access-https.md](docs/16-browser-access-https.md)。
+Docker：`mkdir -p data && sudo chown 1001:1001 data && docker compose up -d --build`，然后访问 `http://<IP>`；线上用 `docker-compose.https.yml` 叠加 HTTPS。上线构建沙箱与 docker-gate 的步骤见 [docs/18](docs/18-deploy-react-sandbox.md)、[docs/21](docs/21-deploy-isolation.md)。部署细节、内存不足方案、备份见 [docs/10-deployment.md](docs/10-deployment.md)；启用 HTTPS 与浏览器访问排查见 [docs/16-browser-access-https.md](docs/16-browser-access-https.md)。
 
 ## 项目结构与文档
 
 - `src/lib/agent/`：流水线、提示词（`prompts/`）、补丁；`src/lib/build/`：源码检查、构建客户端、外壳、source map；`sandbox/`：构建脚本与 runner（Docker 沙箱）；`src/lib/llm/`：DeepSeek 接入、调用封装、mock
 - `src/app/api/`：REST 与 SSE 接口；`src/components/workspace/`：工作台；`src/lib/preview/`：沙箱 runtime 与 srcdoc 组装
 - `templates/`：8 个 React 模板（`App.jsx` + 配置契约 + 示例）与共享组件库 `_shared/kit.jsx`；`drizzle/`：数据库迁移
-- 设计文档：[PRD](docs/01-prd.md)、[架构](docs/04-architecture.md)、[智能体流水线与全部提示词](docs/07-agent-pipeline.md)、[模板](docs/08-templates.md)、[React 与构建沙箱](docs/19-react-build-sandbox.md)
+- `sandbox/`：构建镜像、`build.mjs`、`runner.mjs`、`docker-gate.mjs`（策略在 `spec.mjs`）；`scripts/`：隔离证明、线上冒烟、远程浏览器检查等脚本
+- 设计文档：[PRD](docs/01-prd.md)、[架构](docs/04-architecture.md)、[智能体流水线与全部提示词](docs/07-agent-pipeline.md)、[模板](docs/08-templates.md)、[React 与构建沙箱](docs/19-react-build-sandbox.md)、[隔离与异常恢复](docs/20-isolation-and-recovery.md)、[版本恢复](docs/22-version-restore.md)、[CI](docs/17-ci.md)
 
 ## 测试
 
-- CI 门禁：每个 PR 和推送到 `main` 都会在 GitHub Actions 上依次跑 lint、类型检查、单元测试、生产构建和全部 E2E（`LLM_MOCK=1`，无需 Key），任何一步失败即不通过。说明和设为必需检查的方法见 [docs/17-ci.md](docs/17-ci.md)。
-- `npm test`：182 个单元测试，覆盖补丁、JSX 提取、源码检查、构建（语法错误行号、拒绝非白名单导入、source map 映射回 App.jsx）、srcdoc 行号不变、8 个模板 schema 与构建、意图修正、限流、SSE 解析、工作台 reducer、数据库查询、8 个模板 × 4 种风格的构建、自定义颜色的对比度修正与回退、风格决策，以及用假 fetch 验证真实模型请求体（`thinking: disabled`、`response_format`）。
-- `npm run test:e2e`：26 个 Playwright 用例（`LLM_MOCK=1`，无需 Key），覆盖创建、刷新持久化、改配置、补丁、自动修复、修复失败回退、版本恢复完整流程（时间线、预览、代码对比、确认恢复、刷新、撤销，含手机）、分享、下载、访客隔离、停止、手机布局，以及风格主题（首页选像素风、一键换风格、文字描述自定义风格、8 个模板 × 3 种风格在 375px 下无横向溢出）。
+- CI 门禁（[docs/17](docs/17-ci.md)）：每个 PR 和推送到 `main` 都跑 `check`（lint、类型检查、单元测试、生产构建、全部 E2E，`LLM_MOCK=1`，无需 Key）和 `sandbox`（真实 Docker 上的隔离证明与经 docker-gate 的容器构建），任何一步失败即不通过。
+- `npm test`：275 个单元测试，覆盖补丁、JSX 提取、源码检查、构建（语法错误行号、拒绝非白名单导入、source map 映射回 App.jsx）、docker-gate 策略、异常恢复、版本 diff、srcdoc 行号不变、8 个模板 schema 与构建、意图修正、限流、SSE 解析、工作台 reducer、数据库查询、8 个模板 × 4 种风格的构建，以及用假 fetch 验证真实模型请求体（`thinking: disabled`、`response_format`）。
+- `npm run test:e2e`：25 个 Playwright 用例（`LLM_MOCK=1`，无需 Key），覆盖创建、刷新持久化、改配置、补丁、自动修复、修复失败回退、版本恢复完整流程（时间线、预览、代码对比、确认恢复、刷新、撤销，含手机）、分享、下载、访客隔离、停止、手机布局和风格主题。
+- 线上冒烟（[`scripts/live-smoke.mjs`](scripts/live-smoke.mjs)，工作流 [Live smoke](.github/workflows/live-smoke.yml)）：从 GitHub 机房用真实 Chromium 打开 <https://118.196.109.22>，从首页输入需求，用真实模型生成 **2048 小游戏**和**待办清单**，每个应用验证六项核心行为：① 生成（三个角色、通过检查、在 Docker 沙箱里构建）② 实时预览（沙箱 iframe 渲染）③ 交互（2048 方向键移动棋盘 / 待办添加任务）④ 刷新持久化（对话、版本、应用数据都在）⑤ 追问修改（得到新版本且预览里能看到改动）⑥ 版本恢复（时间线恢复首个版本 → 新版本、改动消失、刷新不变）。每天定时跑一次并可手动触发，不在 PR 上跑；也不在推送 main 后自动跑，因为线上是手动部署的，部署后手动触发一次即可。本地：`node scripts/live-smoke.mjs --url https://118.196.109.22`。
 - `npm run smoke:llm`：用真实 Key 跑 8 条需求 + 2 条追问，输出意图、模板、耗时、是否 React、构建沙箱类型。真实模型测试结果：<待补充：冒烟通过条数、平均耗时、平均费用>。`npm run verify:templates`：在真实沙箱里逐个检查模板（`VERIFY_STYLE=pixel|bright|custom` 换风格再查一遍）。
 
 ## AI 工具使用
@@ -180,6 +216,7 @@ Docker：`mkdir -p data && sudo chown 1001:1001 data && docker compose up -d --b
 - **下载文件名**由 `Content-Disposition` 决定（`<标题>-v<seq>.html`，同时给出 ASCII 回退名）；E2E 中无头 Chromium 的 `suggestedFilename` 取 URL 末段，所以用例直接校验响应头。
 - **DeepSeek 的缓存命中 token** 字段（`prompt_cache_hit_tokens`）不在 OpenAI 兼容格式里，`llm_calls.cached_input_tokens` 可能为空，费用估算按未命中计，偏保守。
 - **localStorage 垫片**：在 Chromium 中验证（E2E 02）；Safari / Firefox 尚待人工验证。
-- IP 直连无 HTTPS，部分浏览器剪贴板 API 不可用，已降级为选中文本并提示"请手动复制"。
+- 通过 `http://` 访问时部分浏览器剪贴板 API 不可用，已降级为选中文本并提示"请手动复制"；用 `https://` 访问没有这个问题。
+- **线上冒烟用真实模型**：生成结果每次不同，脚本只断言与具体实现无关的行为（2048 按方向键后棋盘数字变化、待办能添加并在刷新后保留、追问要求的固定文字出现在预览里），并按 API 返回的版本号推进，自动修复多出的版本不影响判断。
 - App.jsx 规模上限约 3 万字符（提示词约束），源码检查上限 6 万字符。
 - 进程内的项目锁和用户内存状态只适合单实例部署。
