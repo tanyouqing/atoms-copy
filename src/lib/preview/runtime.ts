@@ -2,7 +2,7 @@
  * 注入预览 iframe 的运行时脚本（docs/09 §4）。在生成代码之前执行：
  * - localStorage 垫片：opaque origin 下原生 localStorage 不可用，改为内存 + postMessage 回传父页面；
  * - 报错捕获：error / unhandledrejection / console.error → atoms:error；
- * - 就绪信号：load 后 1500ms 上报 atoms:ready；
+ * - 就绪信号：DOM 解析完 1500ms 后页面不空即上报 atoms:ready，不等 load（外部资源卡住时 load 可能很久不来）；
  * - 拦截页面内导航，改为新窗口打开。
  *
  * 规则：源码里每条语句都必须以分号结尾，注释只能整行写 `//`，
@@ -74,15 +74,26 @@ const SOURCE = String.raw`
     try { report({ type: (err && err.type) || "error", message: String((err && err.message) || "Unknown error").slice(0, 500), stack: err && err.stack ? String(err.stack).slice(0, 1000) : undefined }); } catch (_) {}
   };
   // ---- 就绪信号 ----
+  // 不能只等 window load：页面里一张外部图片 / 字体卡住（国内访问常见），页面早已渲染可用，load 却迟迟不来。
+  // DOM 解析完 1500ms 后页面不空就上报；空白则等 load 后 1500ms，最晚 DOM 解析完 8 秒按当时状态上报。
+  var readySent = false;
+  function sendReady(force) {
+    if (readySent) return;
+    var body = document.body;
+    var elementCount = body ? body.querySelectorAll("*").length : 0;
+    var textLength = body ? (body.innerText || "").trim().length : 0;
+    var hasCanvas = !!document.querySelector("canvas");
+    var blank = elementCount < 5 && textLength < 10 && !hasCanvas;
+    if (blank && !force) return;
+    readySent = true;
+    send({ type: "atoms:ready", errors: collected, blank: blank, elementCount: elementCount });
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    setTimeout(function () { sendReady(false); }, 1500);
+    setTimeout(function () { sendReady(true); }, 8000);
+  });
   window.addEventListener("load", function () {
-    setTimeout(function () {
-      var body = document.body;
-      var elementCount = body ? body.querySelectorAll("*").length : 0;
-      var textLength = body ? (body.innerText || "").trim().length : 0;
-      var hasCanvas = !!document.querySelector("canvas");
-      var blank = elementCount < 5 && textLength < 10 && !hasCanvas;
-      send({ type: "atoms:ready", errors: collected, blank: blank, elementCount: elementCount });
-    }, 1500);
+    setTimeout(function () { sendReady(true); }, 1500);
   });
   // ---- 导航拦截 ----
   document.addEventListener("click", function (e) {

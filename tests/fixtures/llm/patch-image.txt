@@ -1,0 +1,8 @@
+<<<<<<< SEARCH
+
+      <Shortcuts keys={keys} />
+=======
+
+      <img id="atoms-cover" alt="封面" src="https://images.slow-cdn.invalid/cover.jpg" className="fixed bottom-4 left-4 z-40 h-16 w-16 rounded-xl object-cover" />
+      <Shortcuts keys={keys} />
+>>>>>>> REPLACE
