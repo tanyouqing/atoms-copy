@@ -11,3 +11,9 @@ test-results/
 playwright-report/
 .verify/
 backups/
+
+# HTTPS（scripts/server/enable-https.sh 生成）
+certbot/
+nginx/https.conf
+diagnose-*.txt
+remote-check-output/

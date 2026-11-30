@@ -1,0 +1,9 @@
+# 启用 HTTPS 后叠加的配置：开放 443，挂载生成的 nginx/https.conf。
+# 由 scripts/server/enable-https.sh 写入 .env 的 COMPOSE_FILE 自动叠加，
+# 之后照常执行 `docker compose up -d --build` 即可，不用每次手写 -f。
+services:
+  nginx:
+    ports:
+      - "443:443"
+    volumes:
+      - ./nginx/https.conf:/etc/nginx/conf.d/https.conf:ro

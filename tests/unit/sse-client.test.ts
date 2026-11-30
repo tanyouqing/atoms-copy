@@ -20,3 +20,14 @@ describe("SseParser", () => {
     expect(p.feed(": ping\n\n" + ev({ type: "code_delta", text: "x" }) + ": ping\n\n")).toHaveLength(1);
   });
 });
+
+describe("sseResponse", () => {
+  it("流开头先发 ≥2KB 填充注释，解析器忽略它（防代理缓冲）", async () => {
+    const { sseResponse, SSE_PADDING } = await import("@/lib/sse");
+    const res = sseResponse(async (emit) => emit({ type: "done", turnId: "t", versionId: null, fixRoundsUsed: 0 }));
+    const text = await res.text();
+    expect(text.startsWith(SSE_PADDING)).toBe(true);
+    expect(SSE_PADDING.length).toBeGreaterThanOrEqual(2048);
+    expect(new SseParser().feed(text).map((e) => e.type)).toEqual(["done"]);
+  });
+});
