@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractHtml, extractJson, joinContinuation } from "@/lib/agent/extract";
+import { cleanJsx, extractJson, extractJsx, joinContinuation } from "@/lib/agent/extract";
 
 describe("extractJson", () => {
   it("带 ```json 围栏", () => expect(JSON.parse(extractJson('```json\n{"a":1}\n```') ?? "")).toEqual({ a: 1 }));
@@ -8,14 +8,12 @@ describe("extractJson", () => {
   it("没有 JSON", () => expect(extractJson("没有")).toBeNull());
 });
 
-describe("extractHtml", () => {
-  it("带 ```html 围栏", () => {
-    const r = extractHtml("```html\n<!DOCTYPE html><html><body>x</body></html>\n```");
-    expect(r).toEqual({ html: "<!DOCTYPE html><html><body>x</body></html>", complete: true });
+describe("extractJsx", () => {
+  it("去掉 ```jsx 围栏与前面的说明", () => {
+    expect(extractJsx("好的，代码如下：\n```jsx\nimport { useState } from \"react\";\nexport default function App() { return null; }\n```\n以上")).toBe('import { useState } from "react";\nexport default function App() { return null; }\n');
   });
-  it("无 DOCTYPE 只有 <html", () => expect(extractHtml("说明 <html><body></body></html> 尾巴").html).toBe("<html><body></body></html>"));
-  it("截断", () => expect(extractHtml("<!doctype html><html><body>").complete).toBe(false));
-  it("无起点报错", () => expect(() => extractHtml("hello")).toThrow());
+  it("没有 export default 报错", () => expect(() => extractJsx("function App() {}")).toThrow(/export default/));
+  it("cleanJsx 不校验（续写前的半截代码）", () => expect(cleanJsx("```jsx\nconst a = 1;\nfunction B() {")).toBe("const a = 1;\nfunction B() {"));
 });
 
 describe("joinContinuation", () => {

@@ -271,6 +271,9 @@ const GameSpecSchema = z.discriminatedUnion("kind", [
     shuffle: z.boolean(),
     timePerQuestionSec: z.number().int().positive().nullable(),
   }),
+  z
+    .object({ kind: z.literal("2048"), size: z.number().int().min(3).max(6), target: z.number().int().min(64).max(8192) })
+    .refine((g) => (g.target & (g.target - 1)) === 0, { message: "target 必须是 2 的幂，如 2048", path: ["target"] }),
 ]);
 
 export const GameConfigSchema = z.object({

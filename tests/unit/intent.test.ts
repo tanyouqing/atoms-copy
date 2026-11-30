@@ -19,8 +19,8 @@ describe("normalizeIntent", () => {
 });
 
 describe("templateFitsPrompt", () => {
-  it("game 模板只接受四种玩法", () => {
-    expect(templateFitsPrompt("game", "做一个 2048 小游戏")).toBe(false);
+  it("game 模板只接受五种玩法（含 2048）", () => {
+    expect(templateFitsPrompt("game", "做一个 2048 小游戏")).toBe(true);
     expect(templateFitsPrompt("game", "俄罗斯方块")).toBe(false);
     expect(templateFitsPrompt("game", "做个贪吃蛇")).toBe(true);
     expect(templateFitsPrompt("game", "记忆翻牌游戏")).toBe(true);
@@ -37,7 +37,8 @@ describe("templateRejection", () => {
     expect(templateRejection("todo", "游泳打卡日历", ["月历视图"])).toBe("unsupported");
   });
   it("game 模板沿用玩法关键词校验", () => {
-    expect(templateRejection("game", "2048", [])).toBe("game_kind");
+    expect(templateRejection("game", "俄罗斯方块", [])).toBe("game_kind");
+    expect(templateRejection("game", "2048", [])).toBeNull();
     expect(templateRejection("game", "贪吃蛇", [])).toBeNull();
   });
   it("都满足时保留模板", () => {

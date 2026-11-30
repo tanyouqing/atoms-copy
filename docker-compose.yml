@@ -9,11 +9,44 @@ services:
     env_file: .env
     environment:
       DATABASE_PATH: /app/data/app.db
+      # 生成的 React 应用交给 runner 在一次性 Docker 容器里构建（docs/17）；runner 不可用时退回本机进程构建
+      BUILD_MODE: ${BUILD_MODE:-docker}
+      BUILD_RUNNER_URL: http://runner:7070
+      BUILD_FALLBACK: ${BUILD_FALLBACK:-local}
     volumes:
       - ./data:/app/data
     restart: unless-stopped
     expose:
       - "3000"
+    depends_on:
+      - runner
+  # 构建调度服务：整个系统里只有它能访问 Docker，只在内部网络暴露一个 POST /build 接口。
+  # 它为每次构建新建一个无网络、只读、非 root、限内存 / CPU / 进程数的一次性容器（镜像同为 atoms-sandbox）。
+  runner:
+    build:
+      context: ./sandbox
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+    image: atoms-sandbox:latest
+    command: ["node", "/opt/sandbox/runner.mjs"]
+    # 访问 /var/run/docker.sock 需要 root；runner 自身不执行任何用户代码
+    user: "0:0"
+    environment:
+      SANDBOX_IMAGE: atoms-sandbox:latest
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      # 每个构建容器的上限（docs/17 §3.1）；小内存服务器可以调低内存或并发
+      SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-512}
+      SANDBOX_CPUS: ${SANDBOX_CPUS:-1}
+      SANDBOX_TIMEOUT_MS: ${SANDBOX_TIMEOUT_MS:-20000}
+      RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-2}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    expose:
+      - "7070"
   nginx:
     image: nginx:1.27-alpine
     ports:

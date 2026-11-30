@@ -172,7 +172,7 @@ export function PreviewPane(props: {
         </div>
         {props.tab === "code" && (
           <div className="absolute inset-0">
-            {codeText ? <CodeView code={codeText} config={props.showStream ? null : (version?.config ?? null)} streaming={props.showStream} /> : <EmptyPreview working={props.working} activeRole={props.activeRole} />}
+            {codeText ? <CodeView code={codeText} files={props.showStream ? null : (version?.files ?? null)} config={props.showStream ? null : (version?.config ?? null)} streaming={props.showStream} /> : <EmptyPreview working={props.working} activeRole={props.activeRole} />}
           </div>
         )}
         {props.tab === "preview" && props.errorBar}

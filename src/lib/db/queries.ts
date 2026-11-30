@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, max, ne, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { PmOutput } from "@/lib/agent/schemas";
+import { summarizeBuild, type AppSource, type BuildMeta } from "@/lib/build";
 import type { MessageDTO, MessageRole, MessageStatus, ProjectDetail, ProjectSummary, VersionFull, VersionSource, VersionStatus, VersionSummary } from "@/types/api";
 import type { RuntimeError } from "@/types/runtime";
 import { getDb } from "./index";
@@ -32,7 +33,7 @@ export function toProjectSummary(p: ProjectRow, currentSeq: number | null): Proj
   return { id: p.id, title: p.title, templateId: p.templateId, currentSeq, isPublic: p.isPublic, updatedAt: p.updatedAt };
 }
 
-export function toVersionSummary(v: Omit<VersionRow, "html" | "configJson" | "planJson" | "errorsJson">): VersionSummary {
+export function toVersionSummary(v: Omit<VersionRow, "html" | "configJson" | "planJson" | "errorsJson" | "filesJson" | "buildJson">): VersionSummary {
   return { id: v.id, seq: v.seq, label: v.label, source: v.source, templateId: v.templateId, status: v.status, createdAt: v.createdAt };
 }
 
@@ -43,6 +44,8 @@ export function toVersionFull(v: VersionRow): VersionFull {
     config: parseJson<unknown>(v.configJson),
     plan: parseJson<PmOutput>(v.planJson),
     errors: parseJson<RuntimeError[]>(v.errorsJson),
+    files: parseJson<AppSource>(v.filesJson)?.files ?? null,
+    build: summarizeBuild(parseJson<BuildMeta>(v.buildJson)),
   };
 }
 
@@ -191,6 +194,9 @@ export interface CreateVersionInput {
   templateId: string | null;
   config: unknown | null;
   html: string;
+  /** React 源码与外壳参数（docs/17）；旧版单文件 HTML 为 null */
+  files?: AppSource | null;
+  build?: BuildMeta | null;
   plan: PmOutput | null;
   status: VersionStatus;
   errors: RuntimeError[] | null;
@@ -214,6 +220,8 @@ export function createVersion(input: CreateVersionInput): VersionRow {
       templateId: input.templateId,
       configJson: json(input.config),
       html: input.html,
+      filesJson: json(input.files ?? null),
+      buildJson: json(input.build ?? null),
       planJson: json(input.plan),
       status: input.status,
       errorsJson: input.errors && input.errors.length ? JSON.stringify(input.errors) : null,

@@ -1,0 +1,10 @@
+{
+  "name": "atoms-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "生成应用的构建沙箱：build.mjs 在一次性容器里用 esbuild 打包 React 源码；runner.mjs 是唯一接触 Docker 的服务",
+  "dependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -82,11 +82,63 @@ function PmBody({ m }: { m: MessageDTO }) {
   );
 }
 
+interface BuildMetaView {
+  sandbox?: { kind?: string; fallback?: boolean; image?: string; containerId?: string; ms?: number; limits?: Record<string, string | number | boolean> } | null;
+  stats?: { esbuild?: string; node?: string; files?: number; inputBytes?: number; outputBytes?: number } | null;
+  errors?: { message: string; file?: string; line?: number }[];
+}
+
+const LIMIT_TEXT: Record<string, string> = { network: "网络", memoryMb: "内存上限（MB）", cpus: "CPU", pids: "进程数上限", readOnlyRootfs: "只读根文件系统", user: "运行用户", capDrop: "移除的权限", timeoutMs: "超时（毫秒）" };
+
+/** 构建卡片：在哪个沙箱里构建、隔离限制、产物大小（docs/17）。 */
+function BuildDetails({ meta }: { meta: BuildMetaView }) {
+  const sb = meta.sandbox;
+  const st = meta.stats;
+  const tag = !sb ? null : sb.kind === "docker" ? "Docker 隔离容器" : sb.fallback ? "本机进程（沙箱不可用）" : "独立构建进程";
+  return (
+    <>
+      <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+        {tag && <span className={cn("rounded-full px-2 py-0.5 font-medium", sb?.kind === "docker" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")} data-testid="build-sandbox">{tag}</span>}
+        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600">React 18 · esbuild{st?.esbuild ? ` ${st.esbuild}` : ""}</span>
+        {sb?.kind === "docker" && sb.limits?.network === "none" && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600">无网络</span>}
+      </div>
+      {(sb || st) && (
+        <Collapsible label="查看构建详情">
+          <div className="space-y-0.5">
+            {sb?.image && <div>镜像：{sb.image}</div>}
+            {sb?.containerId && <div>容器：{sb.containerId.slice(0, 12)}（构建完即删除）</div>}
+            {sb?.limits &&
+              Object.entries(sb.limits).map(([k, v]) => (
+                <div key={k}>
+                  {LIMIT_TEXT[k] ?? k}：{String(v)}
+                </div>
+              ))}
+            {st?.files !== undefined && <div>源文件：{st.files} 个，{st.inputBytes ?? 0} 字节</div>}
+            {st?.outputBytes !== undefined && <div>产物：{st.outputBytes} 字节</div>}
+            {st?.node && <div>Node：{st.node}</div>}
+          </div>
+        </Collapsible>
+      )}
+      {meta.errors && meta.errors.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5">
+          {meta.errors.slice(0, 3).map((e, i) => (
+            <li key={i} className="truncate font-mono text-[11px] text-zinc-500" title={e.message}>
+              {e.line ? `${e.file ?? "App.jsx"}:${e.line} ` : ""}
+              {e.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function EngineerBody({ m }: { m: MessageDTO }) {
   const meta = (m.meta ?? {}) as { config?: unknown; patches?: { search: string; replace: string }[]; fallback?: string };
   return (
     <>
       <p className={cn(m.status === "error" ? "text-[var(--danger)]" : "text-zinc-800")}>{m.content}</p>
+      {m.kind === "engineer_build" && m.status !== "running" && <BuildDetails meta={(m.meta ?? {}) as BuildMetaView} />}
       {m.kind === "engineer_config" && meta.config !== undefined && m.status === "done" && (
         <Collapsible label="查看配置">
           <pre className="whitespace-pre-wrap break-all">{JSON.stringify(meta.config, null, 2)}</pre>
@@ -120,7 +172,7 @@ function QaBody({ m }: { m: MessageDTO }) {
         <ul className="mt-1.5 space-y-0.5">
           {errors.slice(0, 3).map((e, i) => (
             <li key={i} className="truncate font-mono text-[11px] text-zinc-500" title={e.message}>
-              {e.line ? `L${e.line} ` : ""}
+              {e.line ? `${e.file ?? ""}${e.file ? ":" : "L"}${e.line} ` : ""}
               {e.message}
             </li>
           ))}

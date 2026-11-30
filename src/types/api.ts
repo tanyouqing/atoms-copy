@@ -1,3 +1,4 @@
+import type { BuildSummary } from "@/lib/build";
 import type { PmOutput } from "@/lib/agent/schemas";
 import type { RuntimeError } from "./runtime";
 
@@ -31,6 +32,10 @@ export interface VersionFull extends VersionSummary {
   config: unknown | null;
   plan: PmOutput | null;
   errors: RuntimeError[] | null;
+  /** React 源码（App.jsx、kit.jsx）；旧版单文件 HTML 版本为 null */
+  files: Record<string, string> | null;
+  /** 构建摘要：在哪个沙箱里构建、耗时、产物大小 */
+  build: BuildSummary | null;
 }
 
 export interface MessageDTO {

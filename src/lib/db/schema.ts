@@ -46,6 +46,10 @@ export const versions = sqliteTable(
     templateId: text("template_id"),
     configJson: text("config_json"),
     html: text("html").notNull(),
+    // React 源码与外壳（AppSource，docs/17）；旧版本（单文件 HTML）为空
+    filesJson: text("files_json"),
+    // 构建元数据（BuildMeta：沙箱信息、source map、打包代码行号）
+    buildJson: text("build_json"),
     planJson: text("plan_json"),
     status: text("status", { enum: VERSION_STATUSES }).notNull().default("pending"),
     errorsJson: text("errors_json"),

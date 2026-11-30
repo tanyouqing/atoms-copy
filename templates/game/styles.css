@@ -1,0 +1,5 @@
+@keyframes fall { 0% { transform: translateY(-10vh) rotate(0); opacity: 1; } 100% { transform: translateY(105vh) rotate(540deg); opacity: .9; } }
+@utility confetti { position: fixed; top: 0; z-index: 70; pointer-events: none; animation: fall 1.8s cubic-bezier(.2,.6,.4,1) forwards; }
+@keyframes pop { 0% { transform: scale(.6); opacity: .4; } 70% { transform: scale(1.08); } 100% { transform: scale(1); opacity: 1; } }
+@utility pop { animation: pop .16s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .pop { animation: none; } }

@@ -13,7 +13,7 @@ export type MockCtx =
   | { kind: "config"; templateId: TemplateId; themeColor: string; currentConfig: unknown | null; prompt: string }
   | { kind: "free"; prompt: string }
   | { kind: "patch"; prompt: string }
-  | { kind: "fix"; html: string };
+  | { kind: "fix"; code: string };
 
 const FIXTURES = path.join(process.cwd(), "tests/fixtures/llm");
 const fixture = (name: string) => fs.readFileSync(path.join(FIXTURES, name), "utf8");
@@ -95,12 +95,12 @@ function split(text: string, n: number): string[] {
 
 export function mockStream(ctx: MockCtx): string[] {
   if (ctx.kind === "free") {
-    const file = isBrokenHard(ctx.prompt) ? "broken-hard.html" : isBroken(ctx.prompt) ? "broken.html" : "free.html";
+    const file = isBrokenHard(ctx.prompt) ? "broken-hard.jsx" : isBroken(ctx.prompt) ? "broken.jsx" : "free.jsx";
     return split(fixture(file), 20);
   }
   if (ctx.kind === "patch") return split(fixture("patch.txt"), 4);
   if (ctx.kind === "fix") {
-    if (ctx.html.includes("undefinedFunctionCallHard();")) return [fixture("fix-hard.txt")];
+    if (ctx.code.includes("undefinedFunctionCallHard();")) return [fixture("fix-hard.txt")];
     return [fixture("fix.txt")];
   }
   throw new Error(`mock: ${ctx.kind} 不是流式步骤`);

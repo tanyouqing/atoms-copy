@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { staticCheck } from "@/lib/agent/qa-static";
 import { TEMPLATE_IDS, TEMPLATES, type TemplateId } from "@/lib/templates/registry";
-import { loadContract, loadExample, renderTemplate, shiftLedgerDates } from "@/lib/templates/render";
+import { BUNDLE_PLACEHOLDER } from "@/lib/build/shell";
+import { KIT_FILE, loadContract, loadExample, renderTemplate, shiftLedgerDates, templateSource } from "@/lib/templates/render";
 import { LedgerConfigSchema, TEMPLATE_SCHEMAS } from "@/lib/templates/schemas";
 
 const FIXTURES = path.join(process.cwd(), "tests/fixtures/templates");
@@ -24,44 +24,46 @@ describe("templates", () => {
       expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
     });
 
-    it("渲染结果通过静态检查且不残留占位符", () => {
-      const html = renderTemplate(id, loadExample(id));
-      expect(staticCheck(html)).toEqual([]);
-      expect(html).not.toContain("__APP_CONFIG__");
-      expect(html).not.toContain("__APP_TITLE__");
-      expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
-    });
+    it("构建成功：React 外壳完整、打包代码已嵌入", async () => {
+      const r = await renderTemplate(id, loadExample(id));
+      expect(r.html.startsWith("<!DOCTYPE html>")).toBe(true);
+      expect(r.html).not.toContain(BUNDLE_PLACEHOLDER);
+      expect(r.html).toContain('<div id="root"></div>');
+      expect(r.html).toContain('<script id="app-config" type="application/json">');
+      expect(r.html).toMatch(/react\.production\.min\.js/);
+      expect(r.build.bundleLine).toBeGreaterThan(1);
+      expect(r.build.map.sources).toContain("App.jsx");
+      expect(r.source.editable).toEqual(["App.jsx"]);
+    }, 30_000);
 
-    it("模板 JS 不超过 700 行，契约文件存在", () => {
-      const tpl = fs.readFileSync(path.join(process.cwd(), "templates", id, "template.html"), "utf8");
-      const js = tpl.slice(tpl.indexOf("<script>\n"), tpl.lastIndexOf("</script>"));
-      expect(js.split("\n").length).toBeLessThanOrEqual(700);
+    it("App.jsx 不超过 1000 行，契约文件存在", () => {
+      const app = fs.readFileSync(path.join(process.cwd(), "templates", id, "App.jsx"), "utf8");
+      expect(app.split("\n").length).toBeLessThanOrEqual(1000);
+      expect(app).toMatch(/export default function App\(\)/);
       expect(loadContract(id)).toContain("interface BaseConfig");
     });
   });
 
   describe.each(TEMPLATE_IDS)("%s 共享交互件", (id) => {
-    const tpl = fs.readFileSync(path.join(process.cwd(), "templates", id, "template.html"), "utf8");
-    it("风格主题占位、可撤销提示与快捷键都在", () => {
-      // 颜色、圆角、阴影来自主题变量（docs/08 §2.3），模板里不再写死纸张色
-      expect(tpl).toContain("\n__APP_THEME__\n");
-      expect(tpl).toContain("bg-[var(--surface)]");
-      expect(tpl).toContain("box-shadow: var(--card-shadow)");
-      expect(tpl).not.toMatch(/#fffdf9"?\]|--color-slate-50: #/);
-      expect(tpl).toContain('id="toast-undo"');
-      expect(tpl).toMatch(/const toast = \(msg, onUndo\)/);
-      expect(tpl).toContain("const shortcut = (key, label, fn)");
-      // 注册了快捷键的模板，页面上要有入口
-      if (/shortcut\("/.test(tpl)) expect(tpl).toMatch(/\+ keysHint\(\)/);
-      // 两种语言都要有撤销和快捷键文案
-      expect(tpl.match(/undo: "/g)).toHaveLength(2);
-      expect(tpl.match(/shortcuts: "/g)).toHaveLength(2);
+    const app = fs.readFileSync(path.join(process.cwd(), "templates", id, "App.jsx"), "utf8");
+    it("从 kit.jsx 取共享组件，两种语言的文案都在", () => {
+      expect(app).toMatch(/from "\.\/kit\.jsx"/);
+      expect(app).toMatch(/const I18N = \{\n\s+"zh-CN": \{/);
+      expect(app).toMatch(/\n\s+en: \{/);
+      // 页面容器自带提示条；落地页自己摆放
+      expect(app).toMatch(/<Page\b|<ToastHost \/>/);
     });
-    it("只用白名单里的外部脚本，不引入新的网络资源", () => {
-      const srcs = [...tpl.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
-      for (const s of srcs) expect(s).toMatch(/^https:\/\/cdn\.jsdelivr\.net\/npm\/(@tailwindcss\/browser|chart\.js)@/);
-      expect(tpl).not.toMatch(/fetch\(|XMLHttpRequest|<link[^>]+href="http/);
+    it("只从 react 和 kit.jsx 导入，不调用网络接口，不自己挂载", () => {
+      const imports = [...app.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+      for (const s of imports) expect(["react", "./kit.jsx"]).toContain(s);
+      expect(app).not.toMatch(/fetch\(|XMLHttpRequest|createRoot|ReactDOM\.render/);
     });
+  });
+
+  it("kit.jsx 只读：模板源码里它不在可修改文件中", () => {
+    const src = templateSource("todo", loadExample("todo"));
+    expect(Object.keys(src.files).sort()).toEqual(["App.jsx", KIT_FILE]);
+    expect(src.editable).toEqual(["App.jsx"]);
   });
 
   it("form.stepByStep 可选：缺省通过，非布尔值被拒绝", () => {
@@ -83,18 +85,19 @@ describe("templates", () => {
   });
 
   describe.each(fixtures)("fixture $name", ({ id, config }) => {
-    it("通过 schema 并通过静态检查", () => {
-      expect(staticCheck(renderTemplate(id, config))).toEqual([]);
-    });
+    it("通过 schema 并构建成功", async () => {
+      const r = await renderTemplate(id, config);
+      expect(r.html).toContain('<div id="root"></div>');
+    }, 30_000);
   });
 
-  it("title 与配置中的 </script> 被转义，不会提前闭合脚本", () => {
+  it("title 与配置中的 </script> 被转义，不会提前闭合脚本", async () => {
     const config = { ...(loadExample("todo") as Record<string, unknown>), title: "</script><b>x" };
-    const html = renderTemplate("todo", config);
+    const { html } = await renderTemplate("todo", config);
     expect(html).toContain("<title>&lt;/script&gt;&lt;b&gt;x</title>");
     expect(html).toContain("\\u003c/script>\\u003cb>x");
-    expect(staticCheck(html)).toEqual([]);
-  });
+    expect(html.match(/<\/script>/g)?.length).toBe(html.match(/<script\b/g)?.length);
+  }, 30_000);
 
   it("schema 拒绝引用不存在的列 / 分类", () => {
     const kanban = loadExample("kanban") as { seedCards: { column: string }[] };

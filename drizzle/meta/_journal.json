@@ -8,6 +8,13 @@
       "when": 1795754805676,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796022719239,
+      "tag": "0001_react_build",
+      "breakpoints": true
     }
   ]
 }

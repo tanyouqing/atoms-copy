@@ -28,6 +28,10 @@ COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/templates ./templates
 COPY --from=build /app/drizzle ./drizzle
+# 构建脚本与 esbuild：Docker 沙箱不可用时在本机进程里构建（BUILD_FALLBACK=local，docs/17）
+COPY --from=build /app/sandbox/build.mjs ./sandbox/build.mjs
+COPY --from=build /app/node_modules/esbuild ./node_modules/esbuild
+COPY --from=build /app/node_modules/@esbuild ./node_modules/@esbuild
 # LLM_MOCK=1（无 Key 演示）时读取的模拟输出
 COPY --from=build /app/tests/fixtures/llm ./tests/fixtures/llm
 USER app

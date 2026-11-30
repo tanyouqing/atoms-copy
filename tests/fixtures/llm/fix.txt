@@ -1,6 +1,6 @@
 <<<<<<< SEARCH
-render();
-undefinedFunctionCall();
+  const done = log[today()] || 0;
+  undefinedFunctionCall();
 =======
-render();
+  const done = log[today()] || 0;
 >>>>>>> REPLACE

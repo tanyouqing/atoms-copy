@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { staticCheck } from "@/lib/agent/qa-static";
 import { PmOutputSchema } from "@/lib/agent/schemas";
 import { applyStyle, decideStyle, styleOfVersion } from "@/lib/agent/style";
 import { buildSrcdoc } from "@/lib/preview/build-srcdoc";
 import { TEMPLATE_IDS } from "@/lib/templates/registry";
-import { loadExample, renderTemplate } from "@/lib/templates/render";
+import { buildShell } from "@/lib/build/shell";
+import { loadExample, renderTemplate, restyleSource, templateSource } from "@/lib/templates/render";
 import { TEMPLATE_SCHEMAS } from "@/lib/templates/schemas";
 import { THEME_STYLES, buildThemeCss, buildThemeHead, contrast, resolveTheme, safeCustom, type CustomTheme } from "@/lib/templates/themes";
 import { PIXEL_FONT_CSS, VENDOR_STYLES, toLocalVendor } from "@/lib/vendor";
@@ -16,20 +16,27 @@ const withTheme = (cfg: unknown, theme: Record<string, unknown>) => {
   const c = cfg as { theme: Record<string, unknown> };
   return { ...c, theme: { ...c.theme, ...theme } };
 };
-const tplLines = (id: string) => fs.readFileSync(path.join(process.cwd(), "templates", id, "template.html"), "utf8").split("\n").length;
 
 describe("风格主题", () => {
   const variants: [string, Record<string, unknown>][] = [...THEME_STYLES.map((s) => [s, { style: s }] as [string, Record<string, unknown>]), ["custom", { custom: CYBER }]];
 
   describe.each(TEMPLATE_IDS)("%s", (id) => {
-    it.each(variants)("%s 风格渲染通过静态检查，主题只占一行", (_name, theme) => {
-      const html = renderTemplate(id, withTheme(loadExample(id), theme));
-      expect(staticCheck(html)).toEqual([]);
-      expect(html).not.toContain("__APP_THEME__");
-      expect(html).toMatch(/<style id="app-theme">[^\n]+<\/style>/);
-      // 行号稳定：渲染前后行数一致（修复提示词依赖行号）
-      expect(html.split("\n").length).toBe(tplLines(id));
+    it.each(variants)("%s 风格：主题样式只占外壳里的一行，外壳行数不随风格变化", (_name, theme) => {
+      const shell = buildShell(templateSource(id, withTheme(loadExample(id), theme)).shell);
+      expect(shell).toMatch(/<style id="app-theme">[^\n]+<\/style>/);
+      // 行号稳定：换风格不改变打包代码的起始行（修复时的行号映射依赖它）
+      const plain = buildShell(templateSource(id, loadExample(id)).shell);
+      expect(shell.split("\n").length).toBe(plain.split("\n").length);
     });
+  });
+
+  it("换风格只改外壳：源码不变，配置里的 theme 与主题样式同步更新", () => {
+    const src = templateSource("todo", loadExample("todo"));
+    const next = restyleSource(src, { style: "pixel" });
+    expect(next.files).toBe(src.files);
+    expect((next.shell.config as { theme: { style: string } }).theme.style).toBe("pixel");
+    expect(next.shell.themeHead).toContain(PIXEL_FONT_CSS);
+    expect(next.shell.themeHead).not.toBe(src.shell.themeHead);
   });
 
   it("缺省风格是暖纸墨色；非法风格回退默认、非法自定义颜色被丢弃", () => {
@@ -66,15 +73,14 @@ describe("风格主题", () => {
     expect(resolveTheme({ style: "pixel", mode: "dark" })).toMatchObject({ style: "pixel", mode: "dark", custom: null });
   });
 
-  it("像素字体只允许白名单地址，预览时换成本站地址", () => {
-    const html = renderTemplate("todo", withTheme(loadExample("todo"), { style: "pixel" }));
-    expect(staticCheck(html)).toEqual([]);
-    expect(staticCheck(html.replace(PIXEL_FONT_CSS, "https://example.com/x.css")).some((e) => e.message.includes("外部样式表"))).toBe(true);
+  it("像素字体预览时换成本站地址，注入运行时不改变行数", async () => {
+    const { html } = await renderTemplate("todo", withTheme(loadExample("todo"), { style: "pixel" }));
+    expect(html).toContain(PIXEL_FONT_CSS);
     const local = toLocalVendor(html, "http://1.2.3.4");
     expect(local).toContain(`http://1.2.3.4${VENDOR_STYLES[0].local}`);
     expect(buildSrcdoc({ html, channel: "c", storage: {}, origin: "http://h" }).split("\n").length).toBe(html.split("\n").length);
     expect(fs.existsSync(path.join(process.cwd(), "public", VENDOR_STYLES[0].local))).toBe(true);
-  });
+  }, 30_000);
 });
 
 describe("风格决策", () => {

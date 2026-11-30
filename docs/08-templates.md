@@ -372,63 +372,41 @@ interface CrudConfig extends BaseConfig {
 
 ### 5.1 目录与文件
 
+> 生成物已改为 React（[17-react-build-sandbox.md](17-react-build-sandbox.md)）。原来的 `template.html` 已删除，下面是 React 版的规范。
+
 ```
 templates/<id>/
-  template.html      # 模板页面，含占位符
+  App.jsx            # 模板本身：React 18 函数组件，export default function App()，界面由 CONFIG 驱动
+  styles.css         # 可选：模板专用的 Tailwind 源样式（如 game）
   contract.ts.txt    # §4 中该模板的类型定义原文（不含 §4.0，渲染提示词时自动拼接 §4.0）
   example.json       # 一份完整、高质量的示例配置（也是 LLM_MOCK 的输出、dev 画廊的输入）
+templates/_shared/
+  kit.jsx            # 共享组件库（只读）：CONFIG / LOC / PRIMARY / DARK、Page、Header、Modal、Confirm、EmptyState、
+                     # Shortcuts、toast、usePersistent、load/save、日期与 CSV 工具、FieldBlock / validateFields
+  base.css           # 共享工具类（card、btn、input、tag、seg…），颜色 / 圆角 / 阴影只引用主题变量
+  contract-base.ts.txt
 ```
 
-`templates/_shared/contract-base.ts.txt` 存放 §4.0 的共享类型。
+### 5.2 React 模板规则
 
-### 5.2 `template.html` 结构要求
-
-```html
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>__APP_TITLE__</title>
-<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.x.y"></script>
-<!-- 需要图表的模板：<script src="https://cdn.jsdelivr.net/npm/chart.js@4.x.y/dist/chart.umd.min.js"></script> -->
-<style type="text/tailwindcss"> /* 工具类（card、btn、input…），颜色 / 圆角 / 阴影只引用主题变量 */ </style>
-__APP_THEME__
-</head>
-<body class="min-h-screen bg-slate-50 text-slate-900">
-<div id="app"></div>
-<div id="toast" …></div>
-<script id="app-config" type="application/json">__APP_CONFIG__</script>
-<script>
-(function () {
-  const CONFIG = JSON.parse(document.getElementById("app-config").textContent);
-  // …模板逻辑…
-})();
-</script>
-</body>
-</html>
-```
-
-规则：
-1. 占位符有三个：`__APP_THEME__`（单独一行，替换为一行主题样式，§2.3）、`__APP_TITLE__`（HTML 转义后的 title）和 `__APP_CONFIG__`（`JSON.stringify(config)` 后把 `<` 替换为 `<`、` `/` ` 转义）。`render.ts` 用 `split/join` 替换，不用正则。
-2. 主题色：模板内置 10 种 ThemeColor 的色值表（Tailwind 默认调色板的 50/100/200/500/600/700 六档十六进制值），启动时写入 `document.documentElement.style` 的 CSS 变量 `--p-50 … --p-700`，样式中用 `bg-[var(--p-600)]` 这类写法。dark 模式时 body 改为 `bg-slate-950 text-slate-100`，卡片边框 `border-slate-800`，卡片底色统一用 `bg-[var(--surface)]`（深浅两种取值由主题给出）。启动时先读主题样式里的 `--accent-*`（自定义强调色），有则代替主色色板；图表的文字、网格颜色和字体也从主题变量读取。
-3. 文案国际化：模板内置 `I18N = { "zh-CN": {...}, en: {...} }`，所有非配置文案（按钮"添加""删除""取消"、空状态等）从这里取，按 `CONFIG.locale` 选择。
-4. 数据存储：键名 `app:<templateId>:data`（例如 `app:todo:data`），值为 `{ version: 1, items: [...] }`。**首次加载（键不存在）时用 seed 数据初始化并写入**；之后只读存储。另提供 `app:<templateId>:meta` 存最好成绩、视图偏好等。例外：`dashboard` 没有逐条数据，值为 `{ version: 1, base, edited, metrics, charts }`，`base` 是配置中 metrics/charts 的哈希；配置被修改（新版本）后 `base` 不一致，以新配置为准重新初始化。`landing` 的 items 是收集到的邮箱，`game` 的 items 是最近 50 局战绩。
-5. 日期统一用本地时区 `YYYY-MM-DD`，工具函数 `today()`、`addDays(date, n)` 写在模板内。
-6. 防 XSS：所有用户输入和配置文案插入 DOM 时用 `textContent` 或转义函数 `esc()`，不直接拼接 `innerHTML`。
-7. 代码风格：模板内 JS 使用 `const/let`、箭头函数、模板字符串；渲染采用"状态对象 + `render()` 整体重绘"的简单模式。每个模板 JS 控制在 700 行以内（打磨后 todo 最长，约 660 行）。
-9. 视觉基调由风格主题决定（§2.3）：模板里不写死灰阶和纸张色，`@theme` 只保留 `--font-display` 的默认值以生成 `font-display` 工具类；卡片和弹窗底色 `bg-[var(--surface)]`，卡片阴影 `box-shadow: var(--card-shadow)`；`font-display`（纸墨风为 Georgia / 宋体，像素风为像素字体）用于应用标题和大数字（工具类 `num` = `font-display tabular-nums`）；`rise` 为列表项和卡片的入场动效，`prefers-reduced-motion` 时关闭。
-10. 共享交互件（8 个模板相同的前置代码）：`toast(msg, onUndo)` 传 `onUndo` 时显示"撤销"按钮 5 秒；单条删除一律"直接删除 + 可撤销"，批量 / 清空类操作"确认弹窗 + 可撤销"；`shortcut(key, label, fn)` 注册单键快捷键（焦点在输入框或弹窗打开时不触发），按 `?` 弹出快捷键说明，页面底部 `keysHint()` 显示入口。
-8. 每个模板必须在 `theme.mode` 两种模式、`locale` 两种语言下都正常显示。
+1. 只从 `"react"` 和 `"./kit.jsx"` 导入；不自己挂载（构建入口自动用错误边界包住 `<App />` 挂到 `#root`）。
+2. 配置在外壳的 `<script id="app-config" type="application/json">` 里，kit 读出为 `CONFIG`；标题、主题、语言都来自它。外壳（`src/lib/build/shell.ts`）负责 Tailwind、React UMD、主题样式（一行）、按需的 Chart.js。
+3. 主题色：kit 根据 `CONFIG.theme` 设置 CSS 变量 `--p-50 … --p-700`（自定义强调色 `--accent-*` 优先），样式中用 `bg-[var(--p-600)]` 这类写法；`PRIMARY` / `DARK` 给 Chart.js 等需要具体颜色值的地方用。
+4. 文案国际化：模板内置 `I18N = { "zh-CN": {...}, en: {...} }`，`makeT(I18N)` 按 `CONFIG.locale` 取文案。
+5. 数据存储规则不变：键名 `app:<templateId>:data`，值为 `{ version: 1, items: [...] }`；`app:<templateId>:meta` 存偏好与最好成绩。dashboard 的 `{ version, base, edited, metrics, charts }` 结构不变。
+6. 防 XSS：React 默认转义；不使用 `dangerouslySetInnerHTML`。
+7. 保留原模板的 DOM id 与 `data-act` 等属性（E2E 与 verify 脚本依赖），交互保持一致：单条删除"直接删 + 5 秒撤销"，批量操作先 `Confirm`；`Shortcuts` 注册单键快捷键，按 `?` 弹出说明。
+8. 视觉基调由风格主题决定（§2.3），每个模板在两种 `theme.mode`、两种 `locale` 下都要正常显示。
 
 ### 5.3 `render.ts`
 
 ```ts
-export function renderTemplate(id: TemplateId, config: unknown): string;
+export function templateSource(id: TemplateId, config: unknown): AppSource & { config: unknown };   // App.jsx + kit.jsx + 外壳参数
+export async function renderTemplate(id: TemplateId, config: unknown, opts?): Promise<{ html; source; build; config }>;   // 经构建沙箱
 ```
-- 首次调用时 `fs.readFileSync(path.join(process.cwd(), "templates", id, "template.html"), "utf8")` 并缓存。
-- 调用前调用方已用 schema 校验；`render.ts` 内部再做一次 `schemas[id].parse(config)`（防御）。
+- 读取 `templates/<id>/App.jsx`、`_shared/kit.jsx`、样式并缓存；内部再做一次 `schemas[id].parse(config)`（防御）。
 - 对 ledger 的 `seedEntries.date` 做日期平移（§4.2），这是唯一允许在渲染时改写配置的逻辑。
+- `freeSource` / `restyleSource`：自由生成的 App.jsx 同样配上 kit 与外壳，换风格只换外壳。
 
 ### 5.4 质量门槛（每个模板交付前自检）
 
@@ -437,4 +415,4 @@ export function renderTemplate(id: TemplateId, config: unknown): string;
 - 刷新后数据仍在；清空 localStorage 后回到 seed 数据。
 - 375 / 760 / 1024 / 1280px 宽度均无横向溢出（kanban 列用 grid auto-fit 自动换行，不靠横向滚动）。
 - 三种风格和自定义风格都过一遍：`VERIFY_STYLE=pixel|bright|paper|custom npm run verify:templates`（截图在 `.verify/<style>/`）；E2E `13-styles.spec.ts` 在 375px 下逐个模板切换三种风格检查横向溢出。
-- 单元测试：`tests/unit/templates.test.ts` 遍历 8 个模板，校验 example、渲染、`staticCheck(html)` 返回空数组；`tests/unit/themes.test.ts` 遍历 8 个模板 × 4 种风格，校验渲染、静态检查、主题只占一行（行数不变），以及自定义颜色的对比度修正和回退。
+- 单元测试：`tests/unit/templates.test.ts` 遍历 8 个模板，校验 example、构建成功、外壳内容；`tests/unit/themes.test.ts` 遍历 8 个模板 × 4 种风格，校验构建、主题只占一行，以及自定义颜色的对比度修正和回退。

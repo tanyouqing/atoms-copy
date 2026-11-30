@@ -11,7 +11,7 @@ const detail: ProjectDetail = {
 };
 
 const msg = (id: string, extra: Partial<MessageDTO> = {}): MessageDTO => ({ id, turnId: "t", role: "pm", kind: "pm_plan", status: "running", content: "", meta: null, versionId: null, startedAt: 0, finishedAt: null, createdAt: 0, ...extra });
-const ver = (id: string, seq: number): VersionFull => ({ id, seq, label: `v${seq}`, source: "template", templateId: "todo", status: "pending", createdAt: seq, html: "<html></html>", config: {}, plan: null, errors: null });
+const ver = (id: string, seq: number): VersionFull => ({ id, seq, label: `v${seq}`, source: "template", templateId: "todo", status: "pending", createdAt: seq, html: "<html></html>", config: {}, plan: null, errors: null, files: null, build: null });
 
 function run(s: WorkspaceState, ...events: Parameters<typeof workspaceReducer>[1][]) {
   return events.reduce(workspaceReducer, s);

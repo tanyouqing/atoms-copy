@@ -62,8 +62,16 @@ const SOURCE = String.raw`
   });
   var origError = console.error;
   console.error = function () {
-    try { report({ type: "console", message: Array.prototype.map.call(arguments, String).join(" ").slice(0, 500) }); } catch (_) {}
+    try {
+      var first = arguments[0];
+      if (first instanceof Error) report({ type: "console", message: String(first.message || first), stack: first.stack ? String(first.stack).slice(0, 1000) : undefined });
+      else report({ type: "console", message: Array.prototype.map.call(arguments, String).join(" ").slice(0, 500) });
+    } catch (_) {}
     return origError.apply(console, arguments);
+  };
+  // React 错误边界（构建入口里的 AtomsBoundary）捕获的渲染错误从这里上报
+  window.__atomsReport = function (err) {
+    try { report({ type: (err && err.type) || "error", message: String((err && err.message) || "Unknown error").slice(0, 500), stack: err && err.stack ? String(err.stack).slice(0, 1000) : undefined }); } catch (_) {}
   };
   // ---- 就绪信号 ----
   window.addEventListener("load", function () {

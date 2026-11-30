@@ -8,10 +8,10 @@
 |---|---|---|---|---|---|---|
 | `pm` | Mia · 产品经理 | `callJson` | `PmOutput` | 0.2 | 800 | 45s |
 | `config` | Leo · 工程师 | `callJson` | 模板 `APP_CONFIG` | 0.3 | 4000 | 45s |
-| `free` | Leo · 工程师 | `streamCode` | 完整 HTML | 0.5 | 16000 | 150s |
+| `free` | Leo · 工程师 | `streamCode` | 完整 App.jsx（React） | 0.5 | 16000 | 150s |
 | `patch` | Leo · 工程师 | `streamCode` | SEARCH/REPLACE 块 | 0.1 | 6000 | 150s |
 | `fix` | Leo（由 Iris 触发） | `streamCode` | SEARCH/REPLACE 块 | 0.1 | 6000 | 90s |
-| 静态检查 | Iris · 测试员 | 本地代码 | `RuntimeError[]` | – | – | – |
+| 构建检查 | Leo 构建 / Iris 报告 | 构建沙箱（Docker 一次性容器） | `RuntimeError[]` | – | – | 20s |
 | 运行时检查 | Iris · 测试员 | 浏览器 | `RuntimeError[]` | – | – | – |
 
 ## 2. 意图路由
@@ -55,8 +55,8 @@ PM 输出 `intent`，服务端再按下表**强制修正**（模型判断不可�
 
 确定后：
 - 模板应用：`applyStyle` 把 `theme.style` / `theme.custom` 写进配置再渲染。
-- **只换风格的快速路径**：工作台按钮（`styleOnly`）或 PM 输出 `styleOnly: true` 且是模板应用的 `config_edit` 时，不调用 `config` 步骤，直接 `restyleConfig`（换 theme → 重新渲染），工程师消息"已切换为「X」"。按钮路径连 PM 也不调用、不计入限流，瞬间出新版本（`source=config_edit`）。
-- 自由生成 / 已脱离模板的应用：新建时把 `styleSpec(style)`（`src/lib/agent/design-spec.ts`）拼进 §6.2 的提示词；修改时风格有变化，就把"换成 X 风格 + 风格说明"追加到 `changes`，交给 patch 步骤。
+- **只换风格的快速路径**：工作台按钮（`styleOnly`）或 PM 输出 `styleOnly: true` 且当前是 React 版本（模板或自由生成）时，不调用 `config` 步骤，直接 `restyle`（换外壳主题 → 重新构建），工程师消息"已切换为「X」"。按钮路径连 PM 也不调用、不计入限流，瞬间出新版本（`source=config_edit`）。
+- 自由生成的 React 应用同样使用 kit 与主题样式类：换风格只换外壳主题（`restyleSource`），不调用模型；新建时风格名写进 §6.2 的提示词。`code_patch` 里顺带换风格时，补丁完成后再换外壳主题。
 - 风格存在版本的 `plan_json`（`style` / `customTheme`）和模板配置的 `theme` 里，`styleOfVersion` 从这两处读回当前风格。
 
 ## 3. PM 步骤
@@ -97,7 +97,7 @@ export type PmOutput = z.infer<typeof PmOutput>;
 你是 Mia，一个 AI 应用开发团队里的产品经理。用户会用一句话描述想要的小型网页应用，或者对已有应用提出修改意见。你的任务是理解需求，做出决策，并以 JSON 格式输出给工程师。
 
 ## 团队能力边界
-- 团队交付的是"单个 HTML 文件"的前端小应用，数据保存在浏览器 localStorage。
+- 团队交付的是 React 单页前端小应用（构建后为单个 HTML 文件），数据保存在浏览器 localStorage。
 - 不能做：后端服务、用户登录、支付、调用外部 API、实时多人协作、上传文件到服务器。用户提到这些时，用本地模拟的方式实现核心体验，并在 reply 里用一句话说明。
 
 ## 可用模板
@@ -270,38 +270,55 @@ async function callJson<T>(opts: {
 
 ### 5.3 之后
 
-`schema` 用该模板的 zod schema（`src/lib/templates/schemas.ts`）。校验通过 → `applyStyle(config, style)`（§2.1）→ `renderTemplate(templateId, config)` → 静态检查（§9）→ 入库。工程师消息 `kind=engineer_config`，`meta={templateId, config}`。
+`schema` 用该模板的 zod schema（`src/lib/templates/schemas.ts`）。校验通过 → 新建时 `stripSeedData` → `applyStyle(config, style)`（§2.1）→ `templateSource(templateId, config)` 得到 React 源码（`templates/<id>/App.jsx` + `templates/_shared/kit.jsx`，配置与主题进外壳）→ 构建沙箱（§9）→ 入库。修改配置时沿用当前版本的文件（App.jsx 可能被补丁改过），只换外壳。工程师消息 `kind=engineer_config`，`meta={templateId, config}`。
 
 ## 6. 自由生成步骤（`free`）
 
+生成物是 **React 18 应用**：模型只写 `App.jsx`，从 `"react"` 和只读的共享组件库 `"./kit.jsx"` 导入；构建沙箱用 esbuild 打包成单文件页面（[17-react-build-sandbox.md](17-react-build-sandbox.md)）。自由生成的应用与模板应用共用 kit 与主题系统，因此"换风格"对两者都只换外壳、不调用模型。
+
 ### 6.1 System 提示词（`src/lib/agent/prompts/free.ts`）
 
-`{{DESIGN_SPEC}}` 和 `{{SNIPPETS}}` 来自 `src/lib/agent/design-spec.ts`，原文见 [08-templates.md](08-templates.md) §2。`{{TAILWIND_CDN}}`、`{{CHARTJS_CDN}}` 来自 `src/lib/vendor.ts`。
+kit 接口说明（`KIT_API`）与补丁提示词共用。
 
 ```text
-你是 Leo，AI 应用开发团队里的资深前端工程师。请根据需求写一个完整、可直接运行的单文件网页应用。
+你是 Leo，AI 应用开发团队里的资深前端工程师。请根据需求用 React 写一个完整、可直接运行的网页应用。
 
 ## 技术约束（必须全部遵守）
-1. 输出一个完整的 HTML 文档，从 <!DOCTYPE html> 开始，到 </html> 结束。
-2. 样式只用 Tailwind CSS，通过 <script src="{{TAILWIND_CDN}}"></script> 引入，放在 <head> 里。需要自定义样式时写在 <style type="text/tailwindcss"> 里。
-3. 需要图表时只能用 Chart.js：<script src="{{CHARTJS_CDN}}"></script>。除这两个以外，不要引用任何外部脚本、样式、字体或图片。
-4. 逻辑使用原生 JavaScript，写在 <body> 末尾的一个 <script> 标签里。不要用 type="module"、import、JSX、React、Vue 或 jQuery。
-5. 数据用 localStorage 持久化，键名统一以 "app:" 开头。读写都要用 try/catch 包裹，JSON 解析失败时回退到默认数据。
-6. 不要调用 fetch、XMLHttpRequest 或任何网络接口。用户自己录入的数据（任务、记录、打卡等）初始为空，不要预置示例数据，用友好的空状态提示引导用户添加第一条。
-7. 图标使用 emoji 或内联 SVG。
-8. 必须包含 <meta name="viewport" content="width=device-width, initial-scale=1">，布局在 375px 宽的手机上也要可用。
-9. 代码总长度控制在 30000 字符以内。不要写注释性的大段说明。
-10. 所有 DOM 操作在脚本执行时元素已经存在（脚本放在 body 末尾），不要依赖 DOMContentLoaded 之外的时机。
-11. 不要使用 alert 作为主要交互反馈，用页面内的提示条。
+1. 只输出一个文件 App.jsx：React 18 函数组件 + Hooks，使用 JSX。文件里必须有 `export default function App()`。
+2. 只能从两个地方导入：`import { useState, useEffect, useRef, useMemo } from "react";`（按需选用 React 的 Hook）和共享组件库 `"./kit.jsx"`。不要导入其他任何包或 CSS 文件。
+3. 不要调用 ReactDOM.render / createRoot，不要操作 #root：系统会自动挂载 App。
+4. 样式只用 Tailwind CSS 类名，加上下面列出的主题样式类和主色变量。页面背景、字体、卡片和按钮的外观由主题决定，不要写死背景色、字体或卡片颜色，这样切换风格时整个应用会一起变化。
+5. 需要图表时用全局的 window.Chart（Chart.js 已按需加载）：在 useEffect 里 new window.Chart(canvasRef.current, 配置)，并在清理函数里 destroy()。不要引入其他图表库。
+6. 数据用 localStorage 持久化（优先用 usePersistent），键名统一以 "app:" 开头。刷新页面后数据要保留。
+7. 不要调用 fetch、XMLHttpRequest、WebSocket 或任何网络接口，不要用 eval、new Function、动态 import()。用户自己录入的数据（任务、记录、打卡等）初始为空，不要预置示例数据，用友好的空状态引导用户添加第一条。
+8. 全局键盘事件、定时器在 useEffect 里注册，并在清理函数里移除。列表渲染要给 key。
+9. 图标使用 emoji 或内联 SVG。布局在 375px 宽的手机上也要可用。
+10. 不要用 alert / confirm / prompt，用 toast 和 Modal / Confirm。
+11. 代码总长度控制在 30000 字符以内，不要写大段注释。
 
-## 设计规范
-{{DESIGN_SPEC}}
+## 共享组件库 kit.jsx（只读，直接导入使用）
+import { CONFIG, LOC, DARK, PRIMARY, pal, chip, makeT, load, save, uid, pad, fmtDate, parseDate, today, addDays, usePersistent, toast, Modal, Confirm, Shortcuts, Header, EmptyState, Page, FieldBlock, validateFields, fmtValue, toCsv, parseCsv, downloadFile } from "./kit.jsx";
+- <Page width="max-w-3xl">…</Page>：页面容器（居中、留白、自带提示条）。App 最外层必须用它，宽内容可传 width="max-w-6xl"。
+- <Header emoji="🍅" title="应用名" subtitle="一行副标题">右侧按钮等</Header>：标题区。
+- usePersistent(key, init) → [value, setValue]：用法同 useState，变化时自动写入 localStorage（key 以 "app:" 开头；init 可以是函数）。
+- load(key, fallback) / save(key, value)：直接读写 localStorage（已带 try/catch 与 JSON 解析）。
+- toast(msg, onUndo?)：底部提示条；传 onUndo 时显示「撤销」按钮。
+- <Modal onClose={fn} wide>…</Modal>：弹窗（点遮罩或按 Esc 关闭）。<Confirm text="确定删除吗？" okText="删除" onOk={fn} onClose={fn} />：确认弹窗，删除前用它，不要用 confirm()。
+- <EmptyState emoji="📭" text="还没有内容">可选按钮</EmptyState>：空状态。
+- <Shortcuts keys={[{ key: "n", label: "新建", fn: () => … }]} />：单键快捷键（输入框里和弹窗打开时不触发），并渲染「? 键盘快捷键」入口。
+- uid()：唯一 id；today()：今天 "YYYY-MM-DD"；fmtDate(date)、parseDate(str)、addDays(str, n)、pad(n)。
+- toCsv(rows)、parseCsv(text)、downloadFile(name, text)：导出 / 导入 CSV。
+- PRIMARY：主色 6 个色阶的数组（50/100/200/500/600/700），给 Chart.js 等需要具体颜色值的地方用。DARK：是否深色模式。
+- 样式类（来自主题，换风格时自动变化）：card（卡片）、btn + btn-primary / btn-secondary / btn-ghost / btn-danger、icon-btn、input（输入框、select、textarea）、field-label、tag + tag-primary / tag-muted、seg（分段切换容器）+ seg-btn / seg-on、t-strong / t-body / t-muted / t-faint（文字层级）、t-primary（主色文字）、surface-2（浅底块）、line（描边色）、num（数字字体）、kbd、err-text（表单错误）、rise（出现动画）。
+- 主色用 CSS 变量：bg-[var(--p-600)]、text-[var(--p-600)]、bg-[var(--p-50)]、border-[var(--p-500)] 等（色阶 50/100/200/500/600/700）。
 
-## 组件片段（可直接复用并按需修改）
-{{SNIPPETS}}
+## 设计要求
+- 顶部用 <Header> 放 emoji + 应用名 + 一行副标题；内容分区放在 card 里，区块之间留出间距（Page 已带 space-y-6）。
+- 主按钮 btn btn-primary，次按钮 btn btn-secondary；输入框 input；数字统计用 num 加大号字。
+- 列表为空时显示 EmptyState；操作成功后 toast 提示；删除前用 Confirm 确认，或删除后 toast 带撤销。
 
 ## 输出格式
-只输出 HTML 代码本身，不要输出解释，不要使用 ``` 代码块标记。
+只输出 App.jsx 的代码本身，从 import 开始，不要输出解释，不要使用 ``` 代码块标记。
 ```
 
 ### 6.2 User 提示词
@@ -311,51 +328,43 @@ async function callJson<T>(opts: {
 ```text
 ## 应用需求
 应用名：{{APP_NAME}}
-界面语言：{{LANGUAGE}}
-主色：Tailwind 的 {{THEME_COLOR}} 色系（主按钮用 {{THEME_COLOR}}-600，浅色背景用 {{THEME_COLOR}}-50）
+界面语言：{{LANGUAGE}}（界面上的所有文字都用这种语言）
 用户原话：{{PROMPT}}
 功能要点：
-{{FEATURES}}
+- {{FEATURES}}
+当前风格：{{STYLE_NAME}}（由主题自动生效，只需使用主题样式类和主色变量）
 
-## 风格（优先于设计规范里的颜色、字体、圆角和阴影）
-{{STYLE_SPEC}}
-
-请输出完整 HTML。
+请输出完整的 App.jsx。
 ```
 
-`{{STYLE_SPEC}}` 由 `styleSpec(style)`（`src/lib/agent/design-spec.ts`）生成，内容与 [08-templates.md](08-templates.md) §2.3 的主题变量一致（像素风会给出唯一允许的像素字体样式表地址）。System 提示词技术约束第 3 条相应写为"除这两个以外（以及"风格"里给出的像素字体样式表），不要引用任何外部脚本、样式、字体或图片"。
+`{{STYLE_NAME}}` 是风格的中文名（`styleName(style)`）；具体的颜色、字体、圆角由外壳里的主题样式生效，模型只需使用主题样式类。
 
-整页重写（补丁失败后的降级，或 `code_patch` 回退）：
+整体重写（补丁两次失败后的降级；或旧版单文件 HTML 应用的 `code_patch`，此时"当前代码"是旧 HTML，提示改写为 React）：
 
 ```text
-## 当前代码
-{{CURRENT_HTML}}
+## 当前代码（App.jsx）
+{{CURRENT_CODE}}
 
 ## 需要做的修改
-{{CHANGES}}
+- {{CHANGES}}
 用户原话：{{PROMPT}}
 
-请在当前代码基础上完成以上修改，保留其他所有功能、数据结构和 localStorage 键名不变，输出修改后的完整 HTML。
+请在当前应用基础上完成以上修改，保留其他所有功能、数据结构和 localStorage 键名不变，输出修改后的完整 App.jsx。
 ```
 
 ### 6.3 流式与截断处理（`streamCode`）
 
-1. `streamText({ model, system, prompt, temperature, maxOutputTokens, abortSignal })`。
-2. 每收到增量：累加到 `buffer`；节流（每 100ms 合并一次）发送 `code_delta` 事件；每 1 秒更新一次工程师消息的 `content`（"正在编写代码… 已写 3.2k 字符"，只发 SSE，不写库）。
-3. 结束后 `extractHtml(buffer)`：
-   - 去掉开头的 ```html / ``` 和结尾的 ```。
-   - 起点：第一个 `<!DOCTYPE`（不区分大小写），没有则第一个 `<html`。没有起点 → `LLM_BAD_OUTPUT`。
-   - 终点：最后一个 `</html>`（含）。
-4. 没有 `</html>` 且 `finishReason === "length"`：续写 1 次。新请求同一 system，user 为：
+1. `streamText({ model, system, prompt, temperature, maxOutputTokens, abortSignal })`，增量节流后发 `code_delta`。
+2. 结束后 `extractJsx(buffer)`（`src/lib/agent/extract.ts`）：有 ``` 代码块时取第一个代码块内容；起点为第一行 `import` / `export` / `const` / `function` / `let`；必须包含 `export default`，否则 `LLM_BAD_OUTPUT`。
+3. `finishReason === "length"`：续写 1 次，user 为：
    ```text
-   你上一次输出的 HTML 在中途被截断了，截断前的最后一部分是：
+   你上一次输出的 App.jsx 在中途被截断了，截断前的最后一部分是：
    <<<
    {{LAST_1500_CHARS}}
    >>>
-   请从截断处紧接着继续输出剩余代码，直到 </html>。不要重复已经输出的内容，不要输出任何解释。
+   请从截断处紧接着继续输出剩余代码，直到文件结束。不要重复已经输出的内容，不要输出任何解释。
    ```
-   拼接时若续写开头与 buffer 末尾有重叠（续写的前 N 个字符等于 buffer 的后 N 个字符，N 从 200 往下试到 10），去掉重叠部分。续写后仍无 `</html>` → `LLM_TRUNCATED`。
-5. 没有 `</html>` 但 `finishReason !== "length"`：在末尾补 `</body></html>` 中缺失的部分后交给静态检查。
+   拼接时去掉重叠（N 从 200 往下试到 10）。续写仍被截断 → `LLM_TRUNCATED`。
 
 ## 7. 补丁步骤（`patch`）
 
@@ -372,7 +381,7 @@ async function callJson<T>(opts: {
 ### 7.2 System 提示词（`src/lib/agent/prompts/patch.ts`）
 
 ```text
-你是 Leo，AI 应用开发团队里的前端工程师。你要对一个已有的单文件网页应用做局部修改。不要重写整个文件，而是输出若干个 SEARCH/REPLACE 修改块。
+你是 Leo，AI 应用开发团队里的前端工程师。你要对一个已有的 React 应用（App.jsx）做局部修改。不要重写整个文件，而是输出若干个 SEARCH/REPLACE 修改块。
 
 ## 修改块格式
 <<<<<<< SEARCH
@@ -382,23 +391,40 @@ async function callJson<T>(opts: {
 >>>>>>> REPLACE
 
 ## 规则
-1. SEARCH 部分必须从当前代码中逐字复制，包括缩进和空格，必须是连续的完整行。
+1. SEARCH 部分必须从当前 App.jsx 中逐字复制，包括缩进和空格，必须是连续的完整行。
 2. SEARCH 部分要足够短但在整个文件中唯一，一般 3 到 15 行。不要包含与本次修改无关的大段代码。
 3. 一个修改点一个块，块之间按代码中出现的顺序排列。多个块的 SEARCH 不能重叠。
 4. 要在某处插入新代码时，SEARCH 选取插入位置附近的几行，REPLACE 中原样保留这几行并加上新代码。
 5. 要删除代码时，REPLACE 部分留空。
-6. 保持原有技术约束：只用 Tailwind 和原生 JavaScript，数据用 localStorage（键名以 "app:" 开头，已有键名不要改），不要引入新的外部依赖（Chart.js 除外，地址必须是 {{CHARTJS_CDN}}）。
-7. 只输出修改块，不要输出任何解释或代码块标记。
+6. 只能修改 App.jsx，kit.jsx 是只读的共享组件库。保持原有技术约束：React 函数组件 + Hooks，只从 "react" 和 "./kit.jsx" 导入，样式用 Tailwind 与主题样式类，数据用 localStorage（键名以 "app:" 开头，已有键名不要改），不要调用网络接口，不要引入新的依赖（图表用 window.Chart）。
+7. 新增的 import 名称要确实存在于 react 或 kit.jsx 中；用到新的 Hook 或 kit 组件时记得补到 import 里。
+8. 只输出修改块，不要输出任何解释或代码块标记。
+
+## kit.jsx 接口（只读）
+import { CONFIG, LOC, DARK, PRIMARY, pal, chip, makeT, load, save, uid, pad, fmtDate, parseDate, today, addDays, usePersistent, toast, Modal, Confirm, Shortcuts, Header, EmptyState, Page, FieldBlock, validateFields, fmtValue, toCsv, parseCsv, downloadFile } from "./kit.jsx";
+- <Page width="max-w-3xl">…</Page>：页面容器（居中、留白、自带提示条）。App 最外层必须用它，宽内容可传 width="max-w-6xl"。
+- <Header emoji="🍅" title="应用名" subtitle="一行副标题">右侧按钮等</Header>：标题区。
+- usePersistent(key, init) → [value, setValue]：用法同 useState，变化时自动写入 localStorage（key 以 "app:" 开头；init 可以是函数）。
+- load(key, fallback) / save(key, value)：直接读写 localStorage（已带 try/catch 与 JSON 解析）。
+- toast(msg, onUndo?)：底部提示条；传 onUndo 时显示「撤销」按钮。
+- <Modal onClose={fn} wide>…</Modal>：弹窗（点遮罩或按 Esc 关闭）。<Confirm text="确定删除吗？" okText="删除" onOk={fn} onClose={fn} />：确认弹窗，删除前用它，不要用 confirm()。
+- <EmptyState emoji="📭" text="还没有内容">可选按钮</EmptyState>：空状态。
+- <Shortcuts keys={[{ key: "n", label: "新建", fn: () => … }]} />：单键快捷键（输入框里和弹窗打开时不触发），并渲染「? 键盘快捷键」入口。
+- uid()：唯一 id；today()：今天 "YYYY-MM-DD"；fmtDate(date)、parseDate(str)、addDays(str, n)、pad(n)。
+- toCsv(rows)、parseCsv(text)、downloadFile(name, text)：导出 / 导入 CSV。
+- PRIMARY：主色 6 个色阶的数组（50/100/200/500/600/700），给 Chart.js 等需要具体颜色值的地方用。DARK：是否深色模式。
+- 样式类（来自主题，换风格时自动变化）：card（卡片）、btn + btn-primary / btn-secondary / btn-ghost / btn-danger、icon-btn、input（输入框、select、textarea）、field-label、tag + tag-primary / tag-muted、seg（分段切换容器）+ seg-btn / seg-on、t-strong / t-body / t-muted / t-faint（文字层级）、t-primary（主色文字）、surface-2（浅底块）、line（描边色）、num（数字字体）、kbd、err-text（表单错误）、rise（出现动画）。
+- 主色用 CSS 变量：bg-[var(--p-600)]、text-[var(--p-600)]、bg-[var(--p-50)]、border-[var(--p-500)] 等（色阶 50/100/200/500/600/700）。
 ```
 
 ### 7.3 User 提示词
 
 ```text
-## 当前代码
-{{CURRENT_HTML}}
+## 当前代码（App.jsx）
+{{CURRENT_CODE}}
 
 ## 需要做的修改
-{{CHANGES}}
+- {{CHANGES}}
 用户原话：{{PROMPT}}
 
 请输出 SEARCH/REPLACE 修改块。
@@ -413,43 +439,35 @@ type ApplyResult =
   | { ok: false; failures: { index: number; reason: "not_found" | "ambiguous" | "parse" }[] };
 
 export function parsePatches(text: string): Patch[];
-export function applyPatches(html: string, patches: Patch[]): ApplyResult;
+export function applyPatches(code: string, patches: Patch[]): ApplyResult;
 ```
 
 - 解析正则：`/<<<<<<< SEARCH\r?\n([\s\S]*?)\r?\n=======\r?\n([\s\S]*?)\r?\n?>>>>>>> REPLACE/g`。一个块都解析不出 → `failures=[{index:0, reason:"parse"}]`。
-- 逐块按顺序应用到不断更新的文档上：
-  1. **精确匹配**：`search` 在文档中出现次数。=1 → 替换；>1 → `ambiguous`。
-  2. **宽松匹配**（精确为 0 次时）：把文档和 search 都按行切分，每行 `trim()` 后比较，寻找连续窗口。唯一 → 用原文档中对应的行区间替换；>1 → `ambiguous`；0 → `not_found`。
-- 任一块失败 → 整体失败（不部分应用）。
-- 必须有单元测试覆盖：精确、宽松（缩进不同、行尾空格）、不唯一、找不到、空 replace（删除）、多个块顺序依赖、CRLF。
+- 逐块按顺序应用到不断更新的 App.jsx 上：精确匹配（唯一则替换，多次则 `ambiguous`）；精确 0 次时按行 `trim()` 宽松匹配。
+- 任一块失败 → 整体失败（不部分应用）。补丁只作用于 App.jsx，kit.jsx 不可修改。
 
 ### 7.5 失败处理
 
-1. 第 1 次失败：重试 `patch` 一次，user 提示词末尾追加：
-   ```text
-   
-   你上一次输出的修改块无法应用：
-   {{FAILURES}}  （每行 "- 第 N 个块：SEARCH 内容在代码中找不到" 或 "…出现了多次，请多包含几行使其唯一" 或 "格式无法解析"）
-   请重新输出全部修改块，确保 SEARCH 部分逐字复制自当前代码。
-   ```
-2. 第 2 次仍失败：走 §6 的"整页重写"，工程师消息 `meta.fallback = "rewrite"`，content 末尾加"（局部修改未成功，已整页重写）"。
-3. 补丁成功后的 HTML 同样经过静态检查。
+1. 第 1 次失败：重试 `patch` 一次，user 提示词末尾追加失败原因（"第 N 个块：SEARCH 内容在代码中找不到 / 出现了多次 / 格式无法解析"）。
+2. 第 2 次仍失败：走 §6 的"整体重写"，工程师消息 `meta.fallback = "rewrite"`，content 末尾加"（局部修改未成功，已整体重写）"。重写只换 App.jsx，外壳（标题、主题、模板配置）沿用当前版本。
+3. 补丁成功后的代码同样经过构建沙箱（§9）。
+4. 模板应用被打过补丁后仍保留 `templateId` 与配置：之后的 `config_edit` 沿用改过的 App.jsx。
 
 ## 8. 修复步骤（`fix`）
 
 ### 8.1 System 提示词（`src/lib/agent/prompts/fix.ts`）
 
-与 §7.2 相同的格式规则，开头换成：
+与 §7.2 相同的格式规则（`PATCH_RULES`，含 kit 接口），开头换成：
 
 ```text
-你是 Leo，AI 应用开发团队里的前端工程师。测试员 Iris 在运行应用时发现了报错，你需要用最小的修改修复它们。不要重写整个文件，而是输出若干个 SEARCH/REPLACE 修改块。修复时不要删除功能，不要改变界面设计。
+你是 Leo，AI 应用开发团队里的前端工程师。测试员 Iris 在构建或运行 React 应用时发现了问题，你需要用最小的修改修复它们。不要重写整个文件，而是输出若干个 SEARCH/REPLACE 修改块。修复时不要删除功能，不要改变界面设计。
 ```
 
 ### 8.2 User 提示词
 
 ```text
-## 当前代码
-{{CURRENT_HTML}}
+## 当前代码（App.jsx）
+{{CURRENT_CODE}}
 
 ## 测试员发现的问题
 {{ERRORS}}
@@ -460,125 +478,75 @@ export function applyPatches(html: string, patches: Patch[]): ApplyResult;
 请输出 SEARCH/REPLACE 修改块来修复以上问题。
 ```
 
-- `{{ERRORS}}`：每条 `- [type] message（第 line 行，第 col 列）`，最多 5 条，去重（按 message）。
-- `{{EXCERPTS}}`：对每个带 `line` 的报错，取 `line-8` 到 `line+8` 行，每行格式 `  123 | 代码`；多个区间重叠时合并。没有行号时为"（无行号信息）"。
-- 行号可靠的前提：注入的 runtime 脚本插入在 `<head>` 同一行内且不含换行（见 [09-preview-runtime.md](09-preview-runtime.md) §3），因此 iframe 报告的行号与存储的 HTML 行号一致。
+- `{{ERRORS}}`：每条 `- [type] message（App.jsx 第 line 行，第 col 列）`，最多 5 条，按 message 去重。位置在只读文件（kit.jsx）里时追加"出错位置在只读文件里，请检查 App.jsx 中调用它的方式"。
+- React 生产包的压缩报错（`Minified React error #31` 等）换成中文说明（`explainReactError`，覆盖 #31/#130/#152/#185/#300/#301/#310/#321）。
+- `{{EXCERPTS}}`：只取 App.jsx 里的报错位置，`line±8` 行，格式 `  123 | 代码`，重叠区间合并；没有时为"（无行号信息）"。
+- **行号来源**：构建错误由 esbuild 直接给出文件与行号；运行时报错的位置是构建产物 HTML 的行列，服务端用版本里存的 source map（`build_json`）映射回 `App.jsx` 的行列（`mapRuntimeErrors`，`src/lib/build/sourcemap.ts`）。只有调用栈时从栈里取第一个非 vendor 帧；落在外壳里的位置去掉行号。注入的 runtime 脚本仍不得引入换行（[09-preview-runtime.md](09-preview-runtime.md) §3）。
 
 ### 8.3 修复失败
 
-补丁应用失败重试 1 次（同 §7.5 第 1 步）；仍失败则本轮修复失败，发 `error`（`PATCH_FAILED`），客户端视为该轮已用，按预算决定下一轮或放弃。**修复不走整页重写**（整页重写容易引入新问题）。
+补丁应用失败重试 1 次；仍失败、或修复后构建不通过 → 本轮修复失败，抛 `PATCH_FAILED`，客户端视为该轮已用，按预算决定下一轮或放弃。**修复不走整体重写**。旧版单文件 HTML 版本没有源码，运行时修复直接 `PATCH_FAILED`（提示重新生成）。
 
-## 9. 静态检查（`src/lib/agent/qa-static.ts`）
+## 9. 构建与源码检查（`src/lib/build/`，替代原来的 HTML 静态检查）
 
 ```ts
-export function staticCheck(html: string): RuntimeError[]   // 空数组 = 通过
+export async function buildApp(src: AppSource, signal?: AbortSignal): Promise<BuildOutcome>
+// { ok: true, html, meta: { bundleLine, bundleLines, map, sandbox, stats } } | { ok: false, errors, sandbox, stats }
 ```
 
-检查项（每项失败产生一条 `type: "static"` 的错误，message 用中文，供修复提示词使用）：
+1. **源码静态检查**（`source-check.ts`，只检查可修改的文件）：去掉字符串和注释后，`fetch(`、`XMLHttpRequest`、`WebSocket`、`eval(`、`new Function`、动态 `import(`、`createRoot` / `ReactDOM.render` 都拦下，带行号，`type: "static"`。
+2. **构建沙箱**：esbuild 打包（只允许导入 `react` 与 `./kit.jsx`，其他导入报错带行号），在一次性 Docker 容器里执行（无网络、只读根文件系统、内存 / CPU / 进程数上限、超时），详见 [17-react-build-sandbox.md](17-react-build-sandbox.md)。语法错误等返回 `构建失败：…`（`type: "static"`，带 `file` / `line` / `col`）。
+3. 用到 `window.Chart` / `new Chart(` 时外壳自动引入 Chart.js。
 
-1. 包含 `<html`、`<body`、`</html>`（不区分大小写）。
-2. 长度 ≤ 80000 字符。
-3. 所有 `<script src="…">` 的地址都在 `vendor.ts` 的白名单（精确等于 CDN 地址）。不在白名单 → "不允许引用外部脚本：<src>"。
-4. 不存在 `<link rel="stylesheet" href="http…">` 外链样式。
-5. 不存在 `type="module"` 的脚本。
-6. 每个内联脚本（无 `type` 或 `type="text/javascript"`）：`new vm.Script(code, { filename: "inline.js" })`。`SyntaxError` → message "脚本语法错误：<err.message>"，line = 该脚本在文档中的起始行 + 报错行 - 1（报错行从 `err.stack` 中 `inline.js:(\d+)` 解析）。
-7. `type="text/tailwindcss"` 和 `type="application/json"` 的脚本跳过；`application/json` 内容需 `JSON.parse` 成功。
-
-静态检查失败的处理：若本 turn 修复预算有剩余，服务端立即执行一轮 `fix`（错误列表即静态错误），`fixRoundsUsed += 1`，修复后再检查；预算用尽仍失败 → 版本以 `status=error` 入库，QA 消息 outcome=`failed`（若存在 ok 版本则回退，同 `give_up` 逻辑）。
+构建失败的处理（`buildQa`）：本 turn 修复预算（`FIX_BUDGET` = 4）有剩余时，Iris 发 `qa_report`（`phase: "static"`），Leo 执行一轮 `fix`，然后重新构建；预算用尽或补丁失败仍不通过 → 版本以 `status=error` 入库（页面为"构建失败"说明页），有 ok 版本则回退。每次构建都有一条 `engineer_build` 消息，meta 为沙箱信息（`docker` / `local`、镜像、资源限制、耗时、产物大小），前端在工程师卡片里展示。
 
 ## 10. 服务端 turn 编排（`src/lib/agent/pipeline.ts`）
 
-伪代码（`emit` 发 SSE 事件；`msg.*` 写库并同时发 `message`/`message_update`）：
-
 ```ts
-export async function runTurn(ctx: TurnCtx, emit: Emit) {
-  const { project, current, prompt, signal } = ctx;
-  let fixRoundsUsed = 0;
+export async function runTurn(input, emit, msg) {
+  // 0. 工作台风格按钮：React 版本只换外壳主题（模板应用同时更新配置），不调用模型（§2.1）
+  if (input.styleOnly && input.style && canRestyle) return restyleDeliver(...);
 
-  // 0. 工作台风格按钮 + 模板应用：不调用模型，直接换 theme 出新版本（§2.1）
-  if (ctx.styleOnly && ctx.style && canRestyle) return restyleTurn(...);
+  // 1. PM：callJson → normalizeIntent → decideStyle → 模板拒绝规则（templateRejection）
+  //    PM 判断只换风格时同样 restyleDeliver
 
-  // 1. PM
-  const pmMsg = msg.start("pm", "pm_plan", "正在分析需求…");
-  const pm = await callJson({ step: "pm", schema: PmOutput, ... });
-  const intent = normalizeIntent(pm, current);           // §2
-  const style = decideStyle({ pm, picked: ctx.style, current: styleOfVersion(...), isNew });   // §2.1
-  if ((pm.styleOnly || ctx.styleOnly) && intent === "config_edit" && canRestyle && styleChanged) return restyle(...);
-  msg.done(pmMsg, { content: pm.reply, meta: { ...pm, intent } });
-  if (isFirstTurn && !project.titleLocked) updateTitle(pm.appName) && emit project;
+  // 2. 工程师：得到 AppSource { files: { "App.jsx", "kit.jsx" }, shell, editable }
+  if (新建且有模板 || config_edit)  source = generateConfig(...)       // 配置两次不合法 → 降级自由生成
+  else if (code_patch && 当前是 React) source = patchWithRetry(...)    // 两次失败 → 整体重写
+  else if (code_patch && 旧版 HTML)   source = generateFreeApp({ currentCode: html, legacy: true })
+  else                                source = generateFreeApp(...)
 
-  // 2. Engineer
-  let html: string, source: Source, templateId: string | null = null, config: unknown = null;
-  if ((intent === "new_app" || intent === "regenerate") && pm.templateId) {
-    const m = msg.start("engineer", "engineer_config", "正在填写应用配置…");
-    config = await callJson({ step: "config", schema: templateSchemas[pm.templateId], ... });
-    html = renderTemplate(pm.templateId, config); templateId = pm.templateId; source = "template";
-    msg.done(m, { content: "已生成应用配置", meta: { templateId, config } });
-  } else if (intent === "config_edit") {
-    // 同上，提示词用"修改"版本，source = "config_edit"
-  } else if (intent === "code_patch") {
-    const m = msg.start("engineer", "engineer_patch", "正在修改代码…");
-    const r = await patchWithRetry(current.html, pm, prompt);   // §7.5，内部可能降级为整页重写
-    html = r.html; source = r.rewritten ? "free" : "patch";
-    msg.done(m, { content: r.rewritten ? "…（局部修改未成功，已整页重写）" : `修改了 ${r.applied} 处`, meta: {...} });
-  } else {
-    const m = msg.start("engineer", "engineer_code", "正在编写代码…");
-    html = await streamCode({ step: "free", ... , onDelta: (t) => emit({ type: "code_delta", text: t }) });
-    source = "free";
-    msg.done(m, { content: `已完成代码编写（${fmtK(html.length)} 字符）`, meta: { chars: html.length } });
-  }
+  // 3. 构建沙箱 + Iris：buildQa（构建失败 → fix → 重新构建，共享 FIX_BUDGET）
+  const qa = await buildQa(env, source, 0, msg, emit);
 
-  // 3. 静态检查（Iris）
-  let errors = staticCheck(html);
-  while (errors.length && fixRoundsUsed < 2) {
-    const qa = msg.start("qa", "qa_report", `发现 ${errors.length} 个问题，正在修复（第 ${fixRoundsUsed + 1}/${FIX_BUDGET} 轮）`,
-                         { phase: "static", errors, round: fixRoundsUsed + 1, outcome: "fixing" });
-    html = await fixOnce(html, errors);      // 失败抛错 → 本轮记为已用并跳出
-    fixRoundsUsed++; msg.done(qa);
-    errors = staticCheck(html);
-  }
+  // 4. 入库：versions.html = 构建产物，files_json = 源码与外壳，build_json = 构建元数据（含 source map）
+  return deliverVersion({ source: qa.source, built: qa.built, errors: qa.errors, fixRoundsUsed: qa.rounds, ... });
+}
 
-  // 4. 入库
-  const version = createVersion({ html, source, templateId, config, plan: pm, label: pm.versionLabel,
-                                  status: errors.length ? "error" : "pending", errors });
-  emit({ type: "version", version, message: msg.system("version", ...) });
-  msg.start("qa", "qa_report", "正在检查运行情况…", { phase: "runtime", errors: [], round: fixRoundsUsed, outcome: "fixing" },
-            { versionId: version.id });     // 客户端 QA 完成后通过 /status 更新这条消息
-  emit({ type: "done", turnId, versionId: version.id, fixRoundsUsed });
+export async function runFix(input, emit, msg, qaMsgId) {
+  errors = mapRuntimeErrors(input.errors, version.build)   // 运行时位置 → App.jsx 行号
+  r = fixOnce(...); b = buildApp(r.source)                 // 补丁或构建失败 → PATCH_FAILED
+  return deliverVersion({ versionSource: "fix", ... });
 }
 ```
 
-异常处理（`runTurn` 外层 try/catch）：
-- `ABORTED`：所有 running 消息置 `stopped`；插入 system notice "已停止"；不发 error，直接结束流。
-- `AppError`：当前 running 的智能体消息置 `error`，content 为错误文案；插入 system `error` 消息（meta `{code, retryable}`）；发 `error` 事件。
-- 未知异常：记日志，按 `INTERNAL` 处理。
-- `finally`：释放锁。
+异常处理（`guardTurn`）：`ABORTED` → running 消息置 `stopped` 并插入"已停止"；`AppError` → running 消息置 `error`、插入系统错误消息、发 `error`；未知异常按 `INTERNAL`；`finally` 释放锁。
 
 ## 11. 客户端 QA 与自动修复（`src/hooks/useAutoFix.ts`）
 
-状态：`{ turnId, versionId, roundsUsed, phase: "idle" | "checking" | "fixing" | "done" }`。
-
-1. 收到 `done` 事件且 `versionId` 非空：`roundsUsed = fixRoundsUsed`，`phase = "checking"`，预览切换到新版本。
-2. 等待 iframe 的 `atoms:ready` 消息（[09-preview-runtime.md](09-preview-runtime.md) §4），最长 25 秒。超时视为一条错误 `{type:"error", message:"页面加载超时（25 秒内没有完成渲染）"}`。
-3. 合并 ready 中带的 `errors` 和此前收到的 `atoms:error`，过滤噪声（message 包含 `ResizeObserver loop`、`Script error.` 且无行号的条目丢弃）。
-4. ready 中 `blank === true`（页面几乎为空）也算一条错误 "页面渲染后内容为空"。
-5. 无错误 → `POST /api/versions/:id/status { status: "ok", qa: { turnId, outcome: "pass", round: roundsUsed } }` → `phase="done"`。
-6. 有错误且 `roundsUsed < 2` → `phase="fixing"` → 调用 `POST /api/fix { round: roundsUsed + 1, ... }`（走同一个 `useGeneration` SSE 处理逻辑）→ 收到新 `done` 后回到第 1 步。
-7. 有错误且 `roundsUsed >= 2`，或 fix 接口返回 error → `POST /api/versions/:id/status { status: "error", errors, qa: { outcome: "give_up", round } }`；若响应带 `currentVersion`，切换预览到它，toast "已回退到 v{seq}"。
-
-`turn` 结束（第 5 或第 7 步完成）前输入框保持禁用。
+流程不变：等待 iframe 的 `atoms:ready`（最长 25 秒）→ 合并错误、过滤噪声、空白页算一条错误 → 无错误 `status=ok`；有错误且未用尽 `FIX_BUDGET` → `POST /api/fix`；用尽或修复失败 → `status=error`，有 ok 版本则回退。runtime 现在也会上报 `console.error(Error)` 的 message 与调用栈（React 错误边界走这里），服务端按 §8.2 映射回 App.jsx。
 
 ## 12. LLM_MOCK 模式（`src/lib/llm/mock.ts`）
 
 `LLM_MOCK=1` 时：
-- `callJson("pm")`：根据 prompt 关键词返回固定 `PmOutput`：含"看板"→ kanban；"记账"→ ledger；"游戏/翻牌"→ game；"改成绿色/改色"→ config_edit（themeColor=emerald）；"导出"→ code_patch；其他 → todo。风格：新建时回显用户选择的风格；已有应用且提示词含"换成/风格"和"像素/明亮/纸墨"→ `styleOnly` 的 config_edit；含"赛博朋克"→ `style: "custom"` 加一套示例颜色。
+- `callJson("pm")`：根据 prompt 关键词返回固定 `PmOutput`（看板 / 记账 / 游戏 / 改色 / 导出 / 风格切换等，规则同前）。
 - `callJson("config")`：返回 `templates/<id>/example.json`（config_edit 时把 theme.primary 改成 PM 的 themeColor）。
-- `streamCode("free")`：分 20 段、每段间隔 50ms 输出 `tests/fixtures/llm/free.html`。
-- `streamCode("patch")`：返回 `tests/fixtures/llm/patch.txt`（在 `</body>` 前插入一个"导出"按钮的补丁；针对模板渲染结果设计，SEARCH 为 `</body>` 那一行）。
-- `streamCode("fix")`：返回一个删除 `tests/fixtures/llm/broken.html` 中错误行的补丁。
-- 提示词中含 `#broken`（仅 mock 模式）时：PM 返回 `templateId: null`（自由生成；已有版本时 intent 为 `regenerate`），工程师输出 `tests/fixtures/llm/broken.html`。该文件能通过静态检查，但脚本中有一行 `undefinedFunctionCall();`（单独一行）会在运行时抛 `ReferenceError`。mock 的 fix 返回删除这一行的补丁。
-- 提示词中含 `#broken-hard` 时：同上，但 mock 的 fix 返回 SEARCH 内容不存在的补丁（必然失败），用于测试"修复失败 → 回退"。判断时先匹配 `#broken-hard` 再匹配 `#broken`。
-- 每次 mock 调用人为延迟 300ms，便于看清卡片状态。
+- `streamCode("free")`：分段输出 `tests/fixtures/llm/free.jsx`（使用 kit 的番茄专注钟）。
+- `streamCode("patch")`：返回 `tests/fixtures/llm/patch.txt`（在待办模板 App.jsx 的 `<Shortcuts keys={keys} />` 前插入"导出"按钮）。
+- `streamCode("fix")`：返回删除当前代码中报错行的补丁。
+- 提示词含 `#broken`：自由生成输出 `tests/fixtures/llm/broken.jsx`，能通过构建，但组件渲染时调用 `undefinedFunctionCall()`，运行时抛 `ReferenceError`（错误边界显示兜底界面并上报 1 条错误）；mock 的 fix 删除这一行。
+- 提示词含 `#broken-hard`：同上（`broken-hard.jsx`），mock 的 fix 返回 SEARCH 不存在的补丁，用于测试"修复失败 → 回退"。先匹配 `#broken-hard` 再匹配 `#broken`。
+- 每次 mock 调用人为延迟 300ms。
 
 ## 13. 成本估算（写入 README）
 

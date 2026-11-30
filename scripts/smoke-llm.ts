@@ -28,7 +28,6 @@ async function main() {
   const q = await import("@/lib/db/queries");
   const { runTurn, guardTurn } = await import("@/lib/agent/pipeline");
   const { createMessenger } = await import("@/lib/agent/messages");
-  const { staticCheck } = await import("@/lib/agent/qa-static");
   type SseEvent = import("@/types/sse").SseEvent;
 
   const only = args
@@ -62,7 +61,8 @@ async function main() {
       template: pm?.templateId ?? "null",
       source: ver?.type === "version" ? ver.version.source : null,
       ok: done?.type === "done" && !!done.versionId,
-      static: ver?.type === "version" ? staticCheck(ver.version.html).length === 0 : false,
+      react: ver?.type === "version" ? !!ver.version.files?.["App.jsx"] : false,
+      sandbox: ver?.type === "version" ? (ver.version.build?.sandbox.kind ?? null) : null,
       fix: done?.type === "done" ? done.fixRoundsUsed : null,
       error: err?.type === "error" ? err.code : null,
       sec: ((Date.now() - t0) / 1000).toFixed(1),

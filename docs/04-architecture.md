@@ -37,7 +37,8 @@ atoms-demo/
 ├─ drizzle.config.ts
 ├─ drizzle/                      # drizzle-kit 生成的迁移 SQL（提交到仓库）
 ├─ templates/                    # 8 个应用模板（运行时用 fs 读取）
-│  ├─ todo/        template.html  example.json
+│  ├─ _shared/     kit.jsx（共享组件库）base.css
+│  ├─ todo/        App.jsx  example.json  contract.ts.txt
 │  ├─ ledger/      …
 │  ├─ form/
 │  ├─ kanban/
@@ -104,14 +105,18 @@ atoms-demo/
    │  │  ├─ fix.ts               # 修复流程
    │  │  ├─ prompts/             # pm.ts, config.ts, free.ts, patch.ts, fix.ts（提示词模板）
    │  │  ├─ schemas.ts           # PM 输出等 zod schema
-   │  │  ├─ design-spec.ts       # 自由生成用的设计规范与组件片段
    │  │  ├─ patch.ts             # SEARCH/REPLACE 解析与应用
-   │  │  ├─ extract.ts           # 从模型输出中提取 JSON / HTML
-   │  │  └─ qa-static.ts         # 服务端静态检查
+   │  │  └─ extract.ts           # 从模型输出中提取 JSON / JSX
+   │  ├─ build/                 # React 构建（docs/17）
+   │  │  ├─ index.ts             # buildApp：源码检查 → 构建沙箱 → 页面
+   │  │  ├─ client.ts            # docker（runner）/ local（子进程）两种构建方式
+   │  │  ├─ shell.ts             # 页面外壳（Tailwind、React UMD、主题、配置）
+   │  │  ├─ source-check.ts      # 源码静态检查
+   │  │  └─ sourcemap.ts         # 运行时报错位置映射回 App.jsx
    │  ├─ templates/
    │  │  ├─ registry.ts          # 模板元数据（id、名称、适用场景）
    │  │  ├─ schemas.ts           # 每个模板的 APP_CONFIG zod schema
-   │  │  └─ render.ts            # 读取 template.html，注入配置
+   │  │  └─ render.ts            # 模板 / 自由生成源码 → AppSource（App.jsx + kit.jsx + 外壳）
    │  └─ preview/
    │     ├─ runtime.ts           # 注入 iframe 的脚本（字符串导出）
    │     └─ build-srcdoc.ts      # 组装 srcdoc：runtime + 存储快照 + 替换 vendor 地址
@@ -128,11 +133,11 @@ atoms-demo/
 │ ① 校验/限流/加锁 → 保存用户消息                                    │
 │ ② PM：callJson → PmOutput（意图、模板、功能、版本名）               │
 │ ③ Engineer：按意图分支                                             │
-│     template_new   → callJson(模板配置) → render                   │
-│     config_edit    → callJson(新配置)   → render                   │
+│     template_new   → callJson(模板配置) → App.jsx + kit.jsx        │
+│     config_edit    → callJson(新配置)   → 沿用 App.jsx，换外壳     │
 │     code_patch     → streamText(补丁)   → applyPatches             │
-│     free_new / regenerate(无模板) → streamText(HTML) → extract     │
-│ ④ 静态检查 qa-static；失败 → 服务端修复 1 轮（计入修复预算）         │
+│     free_new / regenerate(无模板) → streamText(App.jsx) → extract  │
+│ ④ 源码检查 + Docker 沙箱构建；失败 → 服务端修复（计入修复预算）     │
 │ ⑤ 写入版本 status=pending，设为当前版本 → SSE: version, done        │
 └──────────────────────────────────────────────────────────────────┘
                               │
@@ -145,7 +150,7 @@ atoms-demo/
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- **修复预算**：每个 turn 共 4 轮（服务端静态修复和客户端运行时修复共享）。`done` 事件里返回 `fixRoundsUsed`，客户端用 `4 - fixRoundsUsed` 作为剩余预算。
+- **修复预算**：每个 turn 共 4 轮（服务端构建修复和客户端运行时修复共享）。`done` 事件里返回 `fixRoundsUsed`，客户端用 `4 - fixRoundsUsed` 作为剩余预算。
 - 每一步开始和结束都写 `messages` 表（role + kind + status + content + meta），UI 卡片完全由这些消息驱动，所以刷新后能原样恢复。
 - 详细的每步输入输出、提示词、重试策略见 [07-agent-pipeline.md](07-agent-pipeline.md)。
 
@@ -155,9 +160,9 @@ atoms-demo/
 |---|---|---|
 | `lib/agent/pipeline.ts` | 编排一次 turn 的服务端步骤，产出 SSE 事件，写库 | 不直接拼提示词（调用 `prompts/*`） |
 | `lib/llm/call.ts` | 统一的模型调用：超时、重试、JSON 提取与校验、用量写入 `llm_calls` | 不知道业务含义 |
-| `lib/templates/render.ts` | `renderTemplate(id, config) → html` | 不校验配置（调用方先用 schema 校验） |
+| `lib/templates/render.ts` | 模板配置 → React 源码（AppSource） | 不调用模型 |
 | `lib/agent/patch.ts` | 解析 SEARCH/REPLACE 块并应用，返回成功/失败明细 | 不调用模型 |
-| `lib/agent/qa-static.ts` | HTML 结构、外链白名单、内联脚本语法检查 | 不运行代码 |
+| `lib/build/*` + `sandbox/` | 源码检查、在一次性 Docker 容器里用 esbuild 构建、source map 映射 | 不调用模型、不访问数据库 |
 | `lib/preview/*` | 构造 iframe 内容，定义 iframe ↔ 父页面的消息协议 | 不访问数据库 |
 | `hooks/useAutoFix.ts` | 客户端 QA 状态机：收集报错、决定修复还是回退 | 不渲染 UI |
 
