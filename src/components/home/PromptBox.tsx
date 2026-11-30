@@ -23,7 +23,13 @@ export function PromptBox() {
   const tooLong = value.length > PROMPT_MAX;
   const canSubmit = value.trim().length > 0 && !tooLong && !pending;
 
-  useEffect(() => ref.current?.focus(), []);
+  // 水合前（慢网下 JS 还没加载完）用户已经输入的文字只在 DOM 里，state 仍是空的：
+  // 挂载时把它同步进 state，否则文字看得见但"开始生成"一直不可点、Enter 也没反应
+  useEffect(() => {
+    const typed = ref.current?.value;
+    if (typed) setValue(typed);
+    ref.current?.focus();
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
