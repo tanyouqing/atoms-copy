@@ -2,7 +2,7 @@ import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqli
 
 /** 表结构见 docs/05 §2、§3。改动后执行 npm run db:generate 并提交 drizzle/ 中的迁移。 */
 
-export const VERSION_SOURCES = ["template", "config_edit", "free", "patch", "fix", "manual"] as const;
+export const VERSION_SOURCES = ["template", "config_edit", "free", "patch", "fix", "manual", "restore"] as const;
 export const VERSION_STATUSES = ["pending", "ok", "error"] as const;
 export const MESSAGE_ROLES = ["user", "pm", "engineer", "qa", "system"] as const;
 export const MESSAGE_STATUSES = ["running", "done", "error", "stopped"] as const;
@@ -54,6 +54,8 @@ export const versions = sqliteTable(
     status: text("status", { enum: VERSION_STATUSES }).notNull().default("pending"),
     errorsJson: text("errors_json"),
     parentVersionId: text("parent_version_id"),
+    // 用户恢复历史版本时新建的版本（source=restore）：恢复的是哪个版本（docs/22）
+    restoredFromId: text("restored_from_id"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [uniqueIndex("versions_project_seq_uq").on(t.projectId, t.seq)],

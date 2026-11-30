@@ -6,6 +6,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { useAutoFix } from "@/hooks/useAutoFix";
 import { useGeneration, type RunResult } from "@/hooks/useGeneration";
 import type { AgentRole } from "@/lib/agents";
@@ -21,6 +22,8 @@ import { PreviewPane, type PreviewTab } from "./PreviewPane";
 import { ShareDialog } from "./ShareDialog";
 import { initState, shownVersion, workspaceReducer } from "./state";
 import { TopBar } from "./TopBar";
+import { VersionDiff } from "./VersionDiff";
+import { VersionTimeline } from "./VersionTimeline";
 
 function useIsDesktop() {
   const [desktop, setDesktop] = useState(true);
@@ -41,13 +44,14 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
   const gen = useGeneration(dispatch);
   const projectId = s.project.id;
   const desktop = useIsDesktop();
-  const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat");
+  const [mobileTab, setMobileTab] = useState<"chat" | "preview" | "versions">("chat");
   const [previewDot, setPreviewDot] = useState(false);
   const [tab, setTab] = useState<PreviewTab>("preview");
   const [shareOpen, setShareOpen] = useState(false);
   const [runtimeErrors, setRuntimeErrors] = useState<RuntimeError[]>([]);
   const [showErrors, setShowErrors] = useState(false);
   const versionCache = useRef(new Map<string, VersionFull>());
+  const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
 
   const sync = useCallback(async () => {
     try {
@@ -183,33 +187,50 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
     handleTurn(r);
   };
 
-  // ---------- 版本 ----------
-  const selectVersion = async (id: string) => {
+  // ---------- 版本（docs/22）----------
+  const loadVersion = useCallback(async (id: string) => {
+    const cached = versionCache.current.get(id);
+    if (cached) return cached;
+    const v = (await api.getVersion(id)).version;
+    versionCache.current.set(id, v);
+    return v;
+  }, []);
+
+  /** 切到预览面板的某一页；手机上"改动""版本"在顶部的"版本"分页里。 */
+  const showTab = (t: PreviewTab) => {
+    setTab(t);
+    if (!desktop) setMobileTab(t === "changes" || t === "history" ? "versions" : "preview");
+  };
+
+  /** 只读预览某个版本（不影响当前版本）；选当前版本则回到当前。 */
+  const selectVersion = async (id: string, nextTab: PreviewTab = "preview") => {
     if (id === s.currentVersion?.id) {
       dispatch({ type: "view/back_to_current" });
+      showTab(nextTab);
       return;
     }
     try {
-      const v = versionCache.current.get(id) ?? (await api.getVersion(id)).version;
-      versionCache.current.set(id, v);
+      const v = await loadVersion(id);
       dispatch({ type: "view/select_version", version: v });
-      setTab("preview");
-      if (!desktop) setMobileTab("preview");
+      showTab(nextTab);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "加载版本失败");
     }
   };
 
-  const restore = async () => {
-    if (!s.viewing) return;
+  /** 确认后恢复：服务端用旧版本代码新建一个版本作为当前版本，原当前版本保留在历史里。 */
+  const restore = async (id: string) => {
     try {
-      const r = await api.restoreVersion(projectId, s.viewing.id);
-      dispatch({ type: "restore/success", currentVersion: r.currentVersion, message: r.message });
-      toast.success(`已恢复到 v${r.currentVersion.seq}`);
+      const r = await api.restoreVersion(projectId, id);
+      versionCache.current.set(r.currentVersion.id, r.currentVersion);
+      dispatch({ type: "restore/success", currentVersion: r.currentVersion, messages: r.messages, versions: r.versions });
+      const from = s.versions.find((v) => v.id === id)?.seq;
+      toast.success(`已恢复到 v${from ?? "?"}，生成新版本 v${r.currentVersion.seq}`);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "恢复失败");
     }
   };
+  const restoreSummary = s.versions.find((v) => v.id === restoreTarget) ?? null;
 
   const rename = async (title: string) => {
     try {
@@ -243,14 +264,20 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
   const lastUserPrompt = [...s.messages].reverse().find((m) => m.role === "user")?.content ?? s.project.initialPrompt;
   const retry = () => void send(s.lastPrompt ?? lastUserPrompt);
 
+  const viewingOk = s.viewing?.status === "ok";
   const banner = s.viewing ? (
     <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="viewing-banner">
       <span className="min-w-0 flex-1 truncate">
-        正在查看 v{s.viewing.seq} · {s.viewing.label}（只读）
+        正在查看 v{s.viewing.seq} · {s.viewing.label}（只读，当前仍是 v{s.currentVersion?.seq ?? "?"}）
       </span>
-      <Button size="sm" variant="primary" onClick={() => void restore()} disabled={busy}>
+      <Button size="sm" variant="primary" onClick={() => setRestoreTarget(s.viewing?.id ?? null)} disabled={busy || !viewingOk} title={viewingOk ? undefined : "这个版本没有通过检查，不能恢复"}>
         恢复此版本
       </Button>
+      {tab !== "changes" && (
+        <Button size="sm" onClick={() => showTab("changes")}>
+          查看改动
+        </Button>
+      )}
       <Button size="sm" onClick={() => dispatch({ type: "view/back_to_current" })}>
         返回当前
       </Button>
@@ -297,6 +324,35 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
     </div>
   );
 
+  const changesView = <VersionDiff target={s.versions.find((v) => v.id === shown?.id) ?? null} versions={s.versions} currentId={s.currentVersion?.id ?? null} load={loadVersion} />;
+  const historyView = (
+    <VersionTimeline
+      versions={s.versions}
+      currentId={s.currentVersion?.id ?? null}
+      viewingId={s.viewing?.id ?? null}
+      busy={busy}
+      onPreview={(id) => void selectVersion(id, "preview")}
+      onCompare={(id) => void selectVersion(id, "changes")}
+      onRestore={setRestoreTarget}
+    />
+  );
+  const mobileVersionsTab: PreviewTab = tab === "changes" ? "changes" : "history";
+  const versionsPanel = (
+    <div className="flex h-full min-h-0 flex-col bg-[var(--panel)]">
+      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-2 py-1.5">
+        <div className="flex rounded-lg bg-zinc-100 p-0.5 text-sm" role="tablist" aria-label="版本">
+          {(["history", "changes"] as const).map((t) => (
+            <button key={t} type="button" role="tab" aria-selected={mobileVersionsTab === t} onClick={() => setTab(t)} className={cn("rounded-md px-3 py-1", mobileVersionsTab === t ? "bg-white font-medium text-zinc-900 shadow-sm" : "text-zinc-500")}>
+              {t === "history" ? "历史" : "改动"}
+            </button>
+          ))}
+        </div>
+        {s.viewing && <span className="min-w-0 truncate text-xs text-amber-800">正在查看 v{s.viewing.seq}</span>}
+      </div>
+      <div className="relative min-h-0 flex-1">{mobileVersionsTab === "changes" ? changesView : historyView}</div>
+    </div>
+  );
+
   const preview = (
     <PreviewPane
       projectId={projectId}
@@ -317,6 +373,8 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
       onRemount={() => setRuntimeErrors([])}
       downloadName={s.project.title}
       activeRole={activeRole}
+      changes={changesView}
+      history={historyView}
     />
   );
 
@@ -345,7 +403,7 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
       ) : (
         <>
           <div className="flex shrink-0 gap-1 border-b border-[var(--border)] bg-[var(--panel)] p-1.5" role="tablist">
-            {(["chat", "preview"] as const).map((t) => (
+            {(["chat", "preview", "versions"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
@@ -357,7 +415,7 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
                 }}
                 className={cn("relative flex-1 rounded-lg py-1.5 text-sm transition-colors", mobileTab === t ? "bg-zinc-900 font-medium text-white" : "text-zinc-600")}
               >
-                {t === "chat" ? "对话" : "预览"}
+                {t === "chat" ? "对话" : t === "preview" ? "预览" : "版本"}
                 {t === "preview" && previewDot && mobileTab === "chat" && <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-[var(--danger)]" data-testid="preview-dot" />}
               </button>
             ))}
@@ -365,9 +423,22 @@ export function Workspace({ initial }: { initial: ProjectDetail }) {
           <div className="relative min-h-0 flex-1">
             <div className={cn("absolute inset-0", mobileTab !== "chat" && "invisible")}>{chat}</div>
             <div className={cn("absolute inset-0", mobileTab !== "preview" && "invisible")}>{preview}</div>
+            {mobileTab === "versions" && <div className="absolute inset-0">{versionsPanel}</div>}
           </div>
         </>
       )}
+      <ConfirmDialog
+        open={!!restoreSummary}
+        onClose={() => setRestoreTarget(null)}
+        title={restoreSummary ? `恢复到 v${restoreSummary.seq}？` : "恢复版本"}
+        description={
+          restoreSummary
+            ? `将用 v${restoreSummary.seq}「${restoreSummary.label}」的代码创建一个新版本，作为当前版本。当前的 v${s.currentVersion?.seq ?? "?"} 不会丢失，仍在版本历史里，随时可以再恢复回来。`
+            : ""
+        }
+        confirmText="恢复"
+        onConfirm={() => restoreTarget && void restore(restoreTarget)}
+      />
       <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} projectId={projectId} isPublic={s.project.isPublic} onChange={(v) => dispatch({ type: "project", project: { isPublic: v } })} />
     </div>
   );

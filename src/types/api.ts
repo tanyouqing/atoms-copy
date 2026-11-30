@@ -3,7 +3,7 @@ import type { PmOutput } from "@/lib/agent/schemas";
 import type { RuntimeError } from "./runtime";
 
 /** 接口 DTO（docs/06 §3）。 */
-export type VersionSource = "template" | "config_edit" | "free" | "patch" | "fix" | "manual";
+export type VersionSource = "template" | "config_edit" | "free" | "patch" | "fix" | "manual" | "restore";
 export type VersionStatus = "pending" | "ok" | "error";
 export type MessageRole = "user" | "pm" | "engineer" | "qa" | "system";
 export type MessageStatus = "running" | "done" | "error" | "stopped";
@@ -25,6 +25,16 @@ export interface VersionSummary {
   templateId: string | null;
   status: VersionStatus;
   createdAt: number;
+  /** 基于哪个版本修改而来（恢复版本：恢复前的当前版本） */
+  parentVersionId: string | null;
+  /** 恢复版本：恢复的是哪个历史版本 */
+  restoredFromId: string | null;
+  /** 产生这个版本的那句需求（同一 turn 的用户消息，截断）；修复 / 恢复版本为 null */
+  prompt: string | null;
+  /** 测试员结论：pass / fixed / rolled_back（未通过，已回退）/ failed；还没有结论为 null */
+  qaOutcome: QaMeta["outcome"] | null;
+  /** 检查过程中服务重启，这一轮被中断 */
+  interrupted: boolean;
 }
 
 export interface VersionFull extends VersionSummary {

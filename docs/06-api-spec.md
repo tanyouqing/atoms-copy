@@ -98,7 +98,12 @@ type ProjectDetail = {
 级联删除版本和消息。生成中（锁被占用）先 abort 再删除。`200 { ok: true }`。
 
 ### `POST /api/projects/:id/restore`
-入参 `{ versionId: string, reason?: "user" | "auto_rollback" }`。版本必须属于该项目。设置为当前版本，插入 system `notice` 消息（`user`："已恢复到 v{seq}"；`auto_rollback`：不插入 notice，由 QA 消息说明）。
+入参 `{ versionId: string, reason?: "user" | "auto_rollback" }`。版本必须属于该项目，生成中返回 `409 PROJECT_BUSY`。
+- `user`（默认，docs/22）：目标不能是当前版本、必须是 `ok`，否则 `400`。用目标版本的代码新建一个版本（`source=restore`、label "恢复 v{seq}"、`restored_from_id` = 目标、`parent_version_id` = 原当前版本、状态 `ok`）并设为当前版本；同一 turn 写入 system `version` 卡片与 `notice`"已恢复到 v{seq}（新版本 v{new}，v{old} 仍在历史里，可随时恢复）"。
+- `auto_rollback`：只移动当前版本指针，不新建版本、不写消息。
+- 返回 `200 { currentVersion: VersionFull, messages: MessageDTO[], versions: VersionSummary[] }`。
+
+`VersionSummary` 带时间线信息：`parentVersionId`、`restoredFromId`、`prompt`（同一 turn 的用户消息，截断 80 字）、`qaOutcome`（最新 qa_report 的 outcome）、`interrupted`（同一 turn 有 `INTERRUPTED` 错误）。
 `200 { currentVersion: VersionFull, message: MessageDTO | null }`。
 
 ### `GET /api/versions/:id`

@@ -46,7 +46,7 @@
 | `seq` | integer | not null | 项目内从 1 递增；唯一索引 `(project_id, seq)` |
 | `turn_id` | text | not null | 产生该版本的 turn |
 | `label` | text | not null | 版本名 ≤16 字，来自 PM 的 `versionLabel`；修复版为"修复：<原 label>"截断到 16 字 |
-| `source` | text | not null | `template` \| `config_edit` \| `free` \| `patch` \| `fix` \| `manual` |
+| `source` | text | not null | `template` \| `config_edit` \| `free` \| `patch` \| `fix` \| `manual` \| `restore`（用户恢复历史版本时新建，docs/22） |
 | `template_id` | text | nullable | 模板版本才有 |
 | `config_json` | text | nullable | 模板配置。React 版本被 `patch`/`fix` 修改 App.jsx 后仍保留配置（之后改配置沿用改过的 App.jsx）；旧版单文件 HTML 版本改过代码后为 null |
 | `html` | text | not null | 构建产物：完整 HTML（存储形式：CDN 地址，不含 runtime 脚本） |
@@ -55,11 +55,12 @@
 | `plan_json` | text | nullable | PM 输出（PmOutput） |
 | `status` | text | not null default `pending` | `pending` \| `ok` \| `error` |
 | `errors_json` | text | nullable | 运行时/静态检查报错列表 `RuntimeError[]` |
-| `parent_version_id` | text | nullable | 基于哪个版本修改而来 |
+| `parent_version_id` | text | nullable | 基于哪个版本修改而来（恢复版本：恢复前的当前版本） |
+| `restored_from_id` | text | nullable | 恢复版本：恢复的是哪个历史版本。迁移 `drizzle/0002_version_restore.sql` |
 | `created_at` | integer | not null | |
 
 说明：
-- 恢复（rollback）**不复制版本**，只把 `projects.current_version_id` 指向旧版本，并插入一条 system 消息。
+- 用户恢复（restore）**复制成新版本**（`source=restore`，产物原样复用、状态直接 `ok`），原当前版本留在历史里，可再恢复回去（docs/22）。修复失败的自动回退仍只移动 `projects.current_version_id`，由 QA 消息说明。
 - `status` 由客户端 QA 结果更新（`POST /api/versions/:id/status`）。服务端构建失败且无修复预算的版本直接写 `error`。
 
 ### 2.4 `messages`

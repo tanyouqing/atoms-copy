@@ -17,7 +17,9 @@ import { PreviewFrame } from "./PreviewFrame";
 
 const CodeView = dynamic(() => import("./CodeView"), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--muted)]">加载代码查看器…</div> });
 
-export type PreviewTab = "preview" | "code";
+export type PreviewTab = "preview" | "code" | "changes" | "history";
+
+const TAB_LABELS: Record<PreviewTab, string> = { preview: "预览", code: "代码", changes: "改动", history: "版本" };
 
 const ORDER = ["pm", "engineer", "qa"] as const;
 
@@ -73,6 +75,9 @@ export function PreviewPane(props: {
   onRemount?: () => void;
   downloadName?: string;
   activeRole?: AgentRole | null;
+  /** "改动"页（版本对比）与"版本"页（时间线），docs/22 */
+  changes?: React.ReactNode;
+  history?: React.ReactNode;
 }) {
   const { version, projectId } = props;
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -117,13 +122,13 @@ export function PreviewPane(props: {
     <div className="flex h-full min-h-0 flex-col bg-[var(--panel)]">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border)] px-2">
         {!props.hideCodeTab && (
-          <div className="flex rounded-lg bg-zinc-100 p-0.5 text-sm" role="tablist">
-            {(["preview", "code"] as const).map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={props.tab === t} onClick={() => props.onTab(t)} className={cn("rounded-md px-3 py-1", props.tab === t ? "bg-white font-medium text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800")}>
-                {t === "preview" ? "预览" : "代码"}
+        <div className="flex shrink-0 rounded-lg bg-zinc-100 p-0.5 text-sm" role="tablist" aria-label="预览面板">
+          {(["preview", "code", "changes", "history"] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={props.tab === t} onClick={() => props.onTab(t)} className={cn("rounded-md px-2.5 py-1 sm:px-3", props.tab === t ? "bg-white font-medium text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800")}>
+                {TAB_LABELS[t]}
               </button>
             ))}
-          </div>
+        </div>
         )}
         <div className="ml-auto flex items-center gap-0.5">
           <Button variant="ghost" size="icon" aria-label="刷新预览" title="刷新预览" disabled={!version} onClick={() => remount(false)}>
@@ -175,6 +180,8 @@ export function PreviewPane(props: {
             {codeText ? <CodeView code={codeText} files={props.showStream ? null : (version?.files ?? null)} config={props.showStream ? null : (version?.config ?? null)} streaming={props.showStream} /> : <EmptyPreview working={props.working} activeRole={props.activeRole} />}
           </div>
         )}
+        {props.tab === "changes" && <div className="absolute inset-0 bg-[var(--panel)]">{props.changes}</div>}
+        {props.tab === "history" && <div className="absolute inset-0 bg-[var(--panel)]">{props.history}</div>}
         {props.tab === "preview" && props.errorBar}
       </div>
       <ConfirmDialog open={confirmReset} onClose={() => setConfirmReset(false)} title="重置应用数据" description="将清空这个应用里保存的所有数据，确定吗？" confirmText="重置" danger onConfirm={() => remount(true)} />

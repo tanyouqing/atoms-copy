@@ -1,4 +1,4 @@
-import type { MessageDTO, ProjectDetail, ProjectSummary, VersionFull } from "@/types/api";
+import type { MessageDTO, ProjectDetail, ProjectSummary, VersionFull, VersionSummary } from "@/types/api";
 import type { RuntimeError } from "@/types/runtime";
 
 /** 客户端接口调用集中在这里（docs/11 §3）。 */
@@ -31,7 +31,7 @@ export const api = {
   getProject: (id: string) => req<ProjectDetail>(`/api/projects/${id}`),
   updateProject: (id: string, patch: { title?: string; isPublic?: boolean }) => req<{ project: ProjectSummary }>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteProject: (id: string) => req<{ ok: true }>(`/api/projects/${id}`, { method: "DELETE" }),
-  restoreVersion: (projectId: string, versionId: string) => req<{ currentVersion: VersionFull; message: MessageDTO | null }>(`/api/projects/${projectId}/restore`, post({ versionId, reason: "user" })),
+  restoreVersion: (projectId: string, versionId: string) => req<{ currentVersion: VersionFull; messages: MessageDTO[]; versions: VersionSummary[] }>(`/api/projects/${projectId}/restore`, post({ versionId, reason: "user" })),
   getVersion: (id: string) => req<{ version: VersionFull }>(`/api/versions/${id}`),
   reportStatus: (id: string, body: { status: "ok" | "error"; errors?: RuntimeError[]; qa?: { turnId: string; outcome: "pass" | "give_up"; round: number } }) =>
     req<{ ok: true; message: MessageDTO | null; currentVersion: VersionFull | null }>(`/api/versions/${id}/status`, post(body)),

@@ -30,6 +30,7 @@
 | 18 | [docs/18-deploy-react-sandbox.md](docs/18-deploy-react-sandbox.md) | 上线 React + 构建沙箱的服务器步骤 | 部署 |
 | 20 | [docs/20-isolation-and-recovery.md](docs/20-isolation-and-recovery.md) | **隔离边界（docker-gate、容器加固、隔离证明）与异常恢复**（优先于 19） | 改构建沙箱、runner、compose、失败处理前 |
 | 21 | [docs/21-deploy-isolation.md](docs/21-deploy-isolation.md) | 上线 docker-gate 与异常恢复的服务器步骤 | 部署 |
+| 22 | [docs/22-version-restore.md](docs/22-version-restore.md) | 版本时间线、对比与非破坏式恢复（优先于 05/06 中恢复的旧描述） | 改版本、恢复前 |
 
 ## 3. 不可违反的规则
 

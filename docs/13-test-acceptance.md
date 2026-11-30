@@ -36,7 +36,7 @@ Playwright 配置：`webServer` 启动 `npm run build && npm run start`（env �
 | `04-patch.spec.ts` | 发送"加一个导出按钮" | v3 来源"补丁"；iframe 中出现"导出"按钮 |
 | `05-autofix.spec.ts` | 新建项目，需求含 `#broken` | Iris 卡片出现"发现 1 个问题，正在修复（第 1/4 轮）"；最终出现"已修复"，新版本来源"修复" |
 | `06-rollback.spec.ts` | 在已有 ok 版本的项目中发送含 `#broken` 且 mock 修复也失败的需求（`#broken-hard`） | 最终显示"修复失败，已回退到 vX"；当前版本为 vX |
-| `07-versions.spec.ts` | 点 v1 版本卡片 → 恢复 | 出现黄色提示条；恢复后系统消息"已恢复到 v1"；版本下拉中 v1 标"当前" |
+| `07-versions.spec.ts` | 版本时间线 → 预览 v1 → 查看改动 → 确认恢复 → 刷新 → 再恢复 v2 | 时间线显示时间、需求原话、状态；预览旧版时当前版本不变；改动页有摘要和逐行 diff；取消确认无变化；恢复生成 v3（"从 v1 恢复"），刷新后仍是 v3；再恢复 v2 得到 v4。另测当前版本 / 不存在的版本不能恢复 |
 | `08-share.spec.ts` | 打开分享弹窗，开启公开 → 新上下文（无 cookie）访问分享链接 | 分享页 iframe 渲染应用；关闭公开后返回 404 |
 | `09-download.spec.ts` | 点下载 | 下载文件名以 `.html` 结尾；内容包含 CDN 地址且不包含 `__ATOMS__` |
 | `10-isolation.spec.ts` | 访客 A 创建项目；访客 B（新上下文）访问 `/p/<id>` 和 `/api/projects/<id>` | 都是 404 |
