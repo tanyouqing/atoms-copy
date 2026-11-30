@@ -1,5 +1,7 @@
 # 18 · 上线 React 生成 + Docker 构建沙箱（服务器操作步骤）
 
+> 后续更新：docker-gate 与异常恢复的上线步骤见 [21-deploy-isolation.md](21-deploy-isolation.md)。本文的 runner 挂 socket 描述适用于那次更新之前。
+
 > 适用于已经按 docs/10、docs/16 部署过、启用了 HTTPS 的服务器。全程约 10 分钟，大部分时间在构建镜像。
 > 这次更新新增一个 `runner` 服务和一个 `atoms-sandbox` 镜像；数据库只新增两列，旧数据不受影响，可以随时回滚。
 

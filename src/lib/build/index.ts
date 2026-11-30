@@ -37,7 +37,8 @@ export interface BuildSummary {
 
 export type BuildOutcome =
   | { ok: true; html: string; meta: BuildMeta }
-  | { ok: false; errors: RuntimeError[]; sandbox: SandboxInfo | null; stats: BuildStats | null };
+  /** infra：沙箱故障（超时 / OOM / 崩溃），已自动重试过一次，不是源码问题 */
+  | { ok: false; errors: RuntimeError[]; sandbox: SandboxInfo | null; stats: BuildStats | null; infra?: boolean };
 
 const toRuntimeError = (e: BuildError): RuntimeError => ({ type: "static", message: `构建失败：${e.message}`, ...(e.file ? { file: e.file } : {}), ...(e.line ? { line: e.line } : {}), ...(e.col ? { col: e.col } : {}) });
 
@@ -51,7 +52,7 @@ export async function buildApp(src: AppSource, signal?: AbortSignal): Promise<Bu
   if (pre.length) return { ok: false, errors: pre, sandbox: null, stats: null };
   const shell = buildShell({ ...src.shell, usesChart: src.shell.usesChart || usesChart(src.files) });
   const r = await runBuild({ files: src.files, entry: ENTRY, shell, jobId: nanoid(10).replace(/[^A-Za-z0-9_-]/g, "x") }, signal);
-  if (!r.ok) return { ok: false, errors: r.errors.map(toRuntimeError), sandbox: r.sandbox, stats: r.stats ?? null };
+  if (!r.ok) return { ok: false, errors: r.errors.map(toRuntimeError), sandbox: r.sandbox, stats: r.stats ?? null, ...(r.infra ? { infra: true } : {}) };
   return { ok: true, html: r.html, meta: { bundleLine: r.bundleLine, bundleLines: r.bundleLines, map: r.map, sandbox: r.sandbox, stats: r.stats } };
 }
 

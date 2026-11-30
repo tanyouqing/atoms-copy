@@ -28,6 +28,8 @@
 | 14 | [docs/14-readme-outline.md](docs/14-readme-outline.md) | README（对外说明文档）大纲 | T7.1 |
 | 19 | [docs/19-react-build-sandbox.md](docs/19-react-build-sandbox.md) | **React 生成物与服务端 Docker 构建沙箱**（优先于 04/07/08/09 中的旧描述） | 改生成、构建、预览前 |
 | 18 | [docs/18-deploy-react-sandbox.md](docs/18-deploy-react-sandbox.md) | 上线 React + 构建沙箱的服务器步骤 | 部署 |
+| 20 | [docs/20-isolation-and-recovery.md](docs/20-isolation-and-recovery.md) | **隔离边界（docker-gate、容器加固、隔离证明）与异常恢复**（优先于 19） | 改构建沙箱、runner、compose、失败处理前 |
+| 21 | [docs/21-deploy-isolation.md](docs/21-deploy-isolation.md) | 上线 docker-gate 与异常恢复的服务器步骤 | 部署 |
 
 ## 3. 不可违反的规则
 

@@ -1,6 +1,6 @@
 # 19 · React 生成物与服务端构建沙箱
 
-> 本文是生成物形态与构建链路的专项文档，与 04 / 07 / 09 冲突时以本文为准。
+> 本文是生成物形态与构建链路的专项文档，与 04 / 07 / 09 冲突时以本文为准。隔离边界（docker-gate、加固项、隔离证明）与异常恢复见 [20](20-isolation-and-recovery.md)，冲突时以 20 为准。
 
 ## 1. 为什么改
 
@@ -34,7 +34,7 @@ AppSource = {
 pipeline ──► buildApp（src/lib/build/index.ts）
                1. checkSource：源码静态检查（§4）
                2. runBuild（client.ts）
-                    BUILD_MODE=docker ─► POST http://runner:7070/build ─► runner.mjs
+                    BUILD_MODE=docker ─► POST http://runner:7070/build ─► runner.mjs ─► docker-gate（docs/20 §2）
                                                                             docker create/start/wait/logs/rm
                                                                             一次性容器：node build.mjs
                     BUILD_MODE=local  ─► 本机子进程 node sandbox/build.mjs（开发 / CI / E2E）
@@ -42,7 +42,7 @@ pipeline ──► buildApp（src/lib/build/index.ts）
 ```
 
 - `sandbox/build.mjs`：输入 `{files, entry, shell}`（容器里经环境变量 `ATOMS_JOB` = base64(gzip(JSON)) 传入，本机经 stdin），esbuild 在内存里打包（虚拟文件插件，不读写磁盘），stdout 输出一行 JSON。容器和本机跑的是同一个脚本。
-- `sandbox/runner.mjs`：只用 Node 内置模块，直接调 Docker Engine API。并发 2、排队 8，超出返回 busy；每次构建结束（含超时、出错）都强制删除容器，启动时再清理上次异常退出遗留的 `atoms.sandbox` 容器。可选 `RUNNER_TOKEN`（请求头 `x-runner-token`）。
+- `sandbox/runner.mjs`：只用 Node 内置模块，经 `docker-gate` 调 Docker Engine API（runner 自己不挂 socket、以 uid 1000 运行）；容器规格在 `sandbox/spec.mjs`。并发 2、排队 8，超出返回 busy；每次构建结束（含超时、出错）都强制删除容器，启动时再清理上次异常退出遗留的 `atoms.sandbox` 容器。可选 `RUNNER_TOKEN`（请求头 `x-runner-token`）。
 
 ### 3.1 构建容器的限制
 
@@ -76,9 +76,9 @@ runner 不可用（容器没起来、Docker 出错）时：`BUILD_FALLBACK=local
 - `tests/unit/build.test.ts`：本机模式打包、语法错误行号、拒绝非白名单导入、Chart.js 自动引入、source map 映射、源码检查、外壳转义、修复提示词。
 - 同一文件里的"Docker 构建沙箱（真实 runner）"用例：设置 `TEST_RUNNER_URL=http://localhost:7070` 时运行，断言 `sandbox.kind === "docker"`、无降级、限制项齐全，以及容器内语法错误的行号。
 - E2E 默认本机构建；设置 `BUILD_MODE=docker BUILD_RUNNER_URL=http://localhost:7070 BUILD_FALLBACK=off` 可让全部 23 个用例走真实容器。
-- 更完整的隔离证明（容器内尝试联网 / 写文件 / fork 炸弹 / 超时的用例）放在第二阶段。
+- 隔离证明（容器内尝试联网 / 写文件 / fork 炸弹 / 内存耗尽 / 死循环，以及 docker-gate 策略）：`scripts/sandbox-isolation.mjs`，CI 的 `sandbox` 任务，见 [20](20-isolation-and-recovery.md) §4。
 
 ## 7. 已知限制
 
-- runner 挂载了 Docker socket，等同于宿主机 root 权限。它不执行用户代码、只在内部网络暴露一个接口、根文件系统只读，但这仍是信任边界；第二阶段考虑换成 rootless Docker 或 socket 代理（只放行 containers 相关接口）。
+- ~~runner 挂载了 Docker socket~~：已改为只有 docker-gate 挂载 socket，按请求体白名单放行（[20](20-isolation-and-recovery.md) §2）。
 - 生成应用的运行仍在浏览器 iframe 里（`sandbox="allow-scripts"`，不加 `allow-same-origin`）；服务端沙箱负责构建这一步的执行隔离。

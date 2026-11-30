@@ -132,7 +132,7 @@ describe.runIf(!!process.env.TEST_RUNNER_URL)("Docker 构建沙箱（真实 runn
     if (!r.ok) return;
     expect(r.meta.sandbox).toMatchObject({ kind: "docker", exitCode: 0 });
     expect(r.meta.sandbox.fallback).toBeFalsy();
-    expect(r.meta.sandbox.limits).toMatchObject({ network: "none", readOnlyRootfs: true, user: "1000:1000", capDrop: "ALL", memoryMb: 512, pids: 64 });
+    expect(r.meta.sandbox.limits).toMatchObject({ network: "none", readOnlyRootfs: true, user: "1000:1000", capDrop: "ALL", noNewPrivileges: true, seccomp: "default", memoryMb: 512, pids: 64, dockerApi: "gate" });
   }, 60_000);
   it("容器里的语法错误同样带文件与行号", async () => {
     docker();

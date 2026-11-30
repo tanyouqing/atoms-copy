@@ -50,8 +50,10 @@
 │      ├ 报错 → postMessage    │ ◀─────── │        ├─ 智能体流水线 (src/lib/agent)  │
 │      └ storage → postMessage │          │        ├─ React 源码 (templates/*/App.jsx) │
 └─────────────────────────────┘          │        └─ SQLite (./data/app.db)        │
-                                         │   runner :7070（唯一能访问 Docker 的服务）│
-                                         │     └─▶ 每次构建一个一次性容器          │
+                                         │   runner :7070（uid 1000，无 socket）    │
+                                         │     └─▶ docker-gate（唯一挂 socket，     │
+                                         │          按请求体白名单放行）           │
+                                         │       └─▶ 每次构建一个一次性容器        │
                                          │         esbuild · 无网络 · 只读 · 非 root │
                                          └──────────────┬───────────────────────┘
                                                         ▼ DeepSeek API (deepseek-flash)
@@ -60,7 +62,8 @@
 一次生成：**Mia**（结构化 JSON：意图、模板、功能点）→ **Leo**（填模板配置 / 自由编写 App.jsx / SEARCH-REPLACE 补丁 → 在 Docker 沙箱里构建）→ **Iris**（构建报错与浏览器运行时报错 → 自动修复 ≤ 4 轮 → 仍失败回退到上一个通过的版本）。
 
 - 生成物是 **React 18 应用**：模型只写 `App.jsx`，与只读的共享组件库 `kit.jsx` 一起由 esbuild 打包；8 个模板本身就是 React 组件，模型只填配置 JSON。
-- **服务端构建沙箱**（[docs/19](docs/19-react-build-sandbox.md)）：每次构建新建一个一次性容器（无网络、只读根文件系统、uid 1000、去掉全部 capability、512MB / 1 CPU / 64 进程、20 秒超时），结果从 stdout 读回，构建完即删除；沙箱信息显示在工程师卡片上，并存进版本的 `build_json`。
+- **服务端构建沙箱**（[docs/19](docs/19-react-build-sandbox.md)）：每次构建新建一个一次性容器（无网络、只读根文件系统、uid 1000、去掉全部 capability、no-new-privileges、默认 seccomp、512MB / 1 CPU / 64 进程、20 秒超时），结果从 stdout 读回，构建完即删除；沙箱信息显示在工程师卡片上，并存进版本的 `build_json`。
+- **可验证的隔离与恢复**（[docs/20](docs/20-isolation-and-recovery.md)）：只有 `docker-gate` 挂载 Docker socket，它按请求体白名单只放行"创建符合策略的构建容器"，特权容器、挂载宿主机、exec 等一律 403；`scripts/sandbox-isolation.mjs` 在真实 Docker 上用死循环、联网、写宿主机、fork 炸弹、内存耗尽等恶意代码验证 55 项隔离，CI 的 `sandbox` 任务每个 PR 都跑。沙箱超时 / OOM 自动重试一次、runner 忙时退避、最终失败回退到上一个可用版本并在卡片上说明；服务重启后被打断的生成会标记为中断并可一键重试。
 - 编排：Vercel AI SDK（`generateText` / `streamText`）+ 手写 TypeScript 状态机（`src/lib/agent/pipeline.ts`）。每一步都写 `messages` 表并通过 SSE 推给前端，UI 卡片完全由消息驱动，所以刷新后能原样恢复。
 - 运行时 QA 发生在浏览器：iframe 里注入的 runtime 上报 `ready` 和报错，`useAutoFix` 决定通过、修复还是放弃；放弃时服务端在同一事务里回退。
 
@@ -153,7 +156,9 @@ Docker：`mkdir -p data && sudo chown 1001:1001 data && docker compose up -d --b
 ## 设计说明 / 已知问题
 
 - **生成物改为 React + 服务端构建沙箱**（docs/19）：React 18.3.1 用 UMD（预览时从本站 `public/vendor/` 加载，下载的 HTML 引用 jsDelivr），esbuild 把 `react` 映射到 `window.React`，所以构建容器不需要 npm 安装、不需要联网。8 个模板从原生 JS 改写为 React，保留原有 DOM id 与交互，配置契约不变。
-- **runner 挂载 Docker socket**：只有 runner 能访问 Docker，它不执行用户代码、只在内部网络暴露 `POST /build`、根文件系统只读，可选 `RUNNER_TOKEN`；但 socket 等同宿主机 root，第二阶段换 rootless 或 socket 代理并补隔离测试。
+- **Docker socket 只给 docker-gate**（docs/20 §2）：没有用现成的 socket 代理（按接口类别放行挡不住"创建特权容器"），也没有改用 rootless Docker（要改宿主机安装，单机手工运维风险大）；gate 是约 150 行的请求体白名单，只在内部网络对 runner 开放。gate 自身仍以 root 持有 socket，rootless / gVisor 留作下一步。runner 改为 uid 1000、不挂 socket；app 与 gate 不在同一网络。
+- **沙箱故障不交给模型修**：构建超时、OOM、容器没有输出属于基础设施问题，原样重试一次，仍失败就直接回退到上一个可用版本，不消耗 4 轮修复预算（docs/20 §5）。
+- **服务重启不续跑被打断的生成**：中间状态只在内存里，续跑要重放模型调用、可能重复扣费；改为启动时和打开项目时把遗留的"进行中"卡片标为中断，并给一条可重试的提示。
 - **沙箱不可用时降级**：`BUILD_FALLBACK=local`（默认）时 runner 不通就在应用容器内用子进程跑同一个 `build.mjs`，卡片标"本机进程（沙箱不可用）"，保证主流程可用；`/api/health` 的 `build.runner.ok` 可确认沙箱在工作。设为 `off` 则直接报错。
 - **旧版本（单文件 HTML）**：仍可预览、回滚、分享；对它提修改时按原功能改写为 React，运行时自动修复不再支持（提示重新生成）。
 - **自由生成也使用 kit.jsx**：模型写的 App.jsx 与模板共享组件库和主题样式类，因此换风格对所有 React 应用都不调用模型。

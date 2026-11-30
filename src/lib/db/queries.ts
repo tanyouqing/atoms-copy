@@ -139,6 +139,8 @@ export function listMessages(projectId: string): MessageDTO[] {
 export function getProjectDetail(id: string, visitorId: string, busy: boolean): ProjectDetail | null {
   const p = getProjectForVisitor(id, visitorId);
   if (!p) return null;
+  // 没有正在进行的生成却还有 running 消息：上一轮被重启 / 崩溃打断，先收尾再返回（不会一直转圈）
+  if (!busy) recoverInterruptedTurns(id);
   const current = p.currentVersionId ? getVersion(p.currentVersionId) : null;
   return {
     project: { ...toProjectSummary(p, current?.seq ?? null), initialPrompt: p.initialPrompt, currentVersionId: p.currentVersionId },
@@ -439,4 +441,35 @@ export function inTransaction<T>(fn: () => T): T {
 
 export function pingDb(): boolean {
   return getDb().get<{ ok: number }>(sql`select 1 as ok`)?.ok === 1;
+}
+
+export const INTERRUPTED_TEXT = "服务重启，上一轮生成被中断。当前版本没有变化，可以点重试重新发送。";
+
+/**
+ * 清理被服务重启（或进程崩溃）打断的 turn（docs/20 §5）：
+ * 生成过程只在内存里持有项目锁，进程退出后这些 turn 不会再有人推进，消息会一直停在 running（界面上一直转圈）。
+ * 这里把它们置为 error，并给每个被打断的 turn 补一条可重试的系统错误消息。
+ * 例外：pending 版本的"正在检查运行情况"消息由浏览器端继续（刷新后重新跑运行时检查），保持不动。
+ * 只能在确认项目没有正在进行的生成时调用（启动时、或 isLocked 为 false 时）。返回处理的 turn 数。
+ */
+export function recoverInterruptedTurns(projectId?: string, now = Date.now()): number {
+  const db = getDb();
+  const running = db
+    .select({ id: messages.id, projectId: messages.projectId, turnId: messages.turnId, role: messages.role, versionId: messages.versionId, versionStatus: versions.status })
+    .from(messages)
+    .leftJoin(versions, eq(messages.versionId, versions.id))
+    .where(projectId ? and(eq(messages.status, "running"), eq(messages.projectId, projectId)) : eq(messages.status, "running"))
+    .all()
+    .filter((m) => !(m.role === "qa" && m.versionStatus === "pending"));
+  if (!running.length) return 0;
+  const turns = new Map<string, string>();
+  db.transaction((tx) => {
+    tx.update(messages)
+      .set({ status: "error", finishedAt: now })
+      .where(inArray(messages.id, running.map((m) => m.id)))
+      .run();
+    for (const m of running) turns.set(m.turnId, m.projectId);
+  });
+  for (const [turnId, pid] of turns) insertMessage({ projectId: pid, turnId, role: "system", kind: "error", status: "error", content: INTERRUPTED_TEXT, meta: { code: "INTERRUPTED", retryable: true }, now });
+  return turns.size;
 }

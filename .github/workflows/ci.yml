@@ -1,6 +1,7 @@
 # CI 门禁：每个 PR 和推送到 main 都要跑。全部在 LLM_MOCK=1 下进行，不需要任何 Key。
-# 顺序：安装 → lint → 类型检查 → 单元测试 → 生产构建 → E2E（复用同一份构建产物）。
-# 在分支保护里把 "CI / check" 设为必需检查，见 docs/17-ci.md。
+# check：安装 → lint → 类型检查 → 单元测试 → 生产构建 → E2E（复用同一份构建产物）。
+# sandbox：构建沙箱镜像 → 恶意代码隔离证明（真实 Docker）→ 经 docker-gate 的真实容器构建测试。
+# 在分支保护里把 "CI / check" 和 "CI / sandbox" 设为必需检查，见 docs/17-ci.md。
 name: CI
 
 on:
@@ -59,4 +60,53 @@ jobs:
           name: playwright-output
           path: test-results/
           retention-days: 7
+          if-no-files-found: ignore
+
+  # 构建沙箱隔离证明（docs/20 §4）：GitHub 托管的 runner 自带 Docker（默认 seccomp），
+  # 在与线上相同规格的容器里跑死循环、联网、写宿主机、fork 炸弹、内存耗尽等恶意代码，并验证 docker-gate 策略。
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LLM_MOCK: "1"
+      GATE_LOG: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build sandbox image
+        run: docker build -t atoms-sandbox:latest sandbox
+
+      - name: Isolation proof (malicious code + docker-gate policy)
+        run: node scripts/sandbox-isolation.mjs --out sandbox-isolation.md
+
+      - name: Real container builds through docker-gate
+        run: |
+          GATE_HOST=127.0.0.1 GATE_PORT=2375 node sandbox/docker-gate.mjs > gate.log 2>&1 &
+          DOCKER_GATE_URL=http://127.0.0.1:2375 RUNNER_PORT=7070 node sandbox/runner.mjs > runner.log 2>&1 &
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:7070/health && break; sleep 1; done
+          TEST_RUNNER_URL=http://127.0.0.1:7070 npx vitest run tests/unit/build.test.ts
+
+      - name: Publish report
+        if: always()
+        run: |
+          if [ -f sandbox-isolation.md ]; then cat sandbox-isolation.md >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "--- runner.log ---"; cat runner.log 2>/dev/null || true
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-isolation-report
+          path: |
+            sandbox-isolation.md
+            runner.log
+          retention-days: 30
           if-no-files-found: ignore

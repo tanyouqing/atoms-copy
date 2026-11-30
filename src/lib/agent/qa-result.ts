@@ -7,7 +7,8 @@ export interface QaResultInput {
   version: VersionRow;
   status: "ok" | "error";
   errors: RuntimeError[];
-  qa?: { outcome: "pass" | "give_up"; round: number; phase?: QaMeta["phase"] };
+  /** note：放在结论前面的原因说明，例如"构建沙箱异常（已自动重试一次）" */
+  qa?: { outcome: "pass" | "give_up"; round: number; phase?: QaMeta["phase"]; note?: string };
 }
 
 export interface QaResult {
@@ -40,10 +41,10 @@ export function applyQaResult(input: QaResultInput): QaResult {
       if (fallback) {
         setCurrentVersion(version.projectId, fallback.id);
         currentVersion = toVersionFull(getVersion(fallback.id) ?? fallback);
-        content = `修复失败，已回退到 v${fallback.seq}`;
+        content = qa.note ? `${qa.note}，已回退到 v${fallback.seq}，这一版保留在版本列表里` : `修复失败，已回退到 v${fallback.seq}`;
         meta = { phase, errors: input.errors, round: qa.round, outcome: "rolled_back" };
       } else {
-        content = "未能自动修复，可以重新生成或换个说法";
+        content = qa.note ? `${qa.note}，这次没有生成可用版本，请稍后重新发送` : "未能自动修复，可以重新生成或换个说法";
         meta = { phase, errors: input.errors, round: qa.round, outcome: "failed" };
       }
     }
