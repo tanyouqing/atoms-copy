@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
+import { BrowserNotice } from "@/components/common/BrowserNotice";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,6 +14,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="zh-CN">
       <body className="min-h-screen antialiased">
+        <BrowserNotice />
         {children}
         <Toaster position="bottom-right" duration={3000} richColors />
       </body>

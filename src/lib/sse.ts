@@ -10,6 +10,9 @@ export const SSE_HEADERS = {
   "X-Accel-Buffering": "no",
 } as const;
 
+/** 流开头的填充注释（客户端解析器会忽略注释行）。 */
+export const SSE_PADDING = `: ${" ".repeat(2048)}\n\n`;
+
 export function encodeEvent(e: SseEvent): string {
   return `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
 }
@@ -31,6 +34,8 @@ export function sseResponse(run: (emit: Emit) => Promise<void>): Response {
           closed = true;
         }
       };
+      // 先发约 2KB 注释：部分公司代理 / 杀毒软件会把小响应攒满一块才转发，导致进度一直不动
+      write(SSE_PADDING);
       const ping = setInterval(() => write(": ping\n\n"), 15_000);
       void run((e) => write(encodeEvent(e))).finally(() => {
         clearInterval(ping);

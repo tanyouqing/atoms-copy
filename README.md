@@ -122,7 +122,7 @@ cp .env.example .env        # 填 DEEPSEEK_API_KEY；没有 Key 可设 LLM_MOCK=
 npm ci && npm run dev       # http://localhost:3000
 ```
 
-Docker：`mkdir -p data && sudo chown 1001:1001 data && docker compose up -d --build`，然后访问 `http://<IP>`。部署细节、内存不足方案、备份见 [docs/10-deployment.md](docs/10-deployment.md)。
+Docker：`mkdir -p data && sudo chown 1001:1001 data && docker compose up -d --build`，然后访问 `http://<IP>`。部署细节、内存不足方案、备份见 [docs/10-deployment.md](docs/10-deployment.md)；启用 HTTPS 与浏览器访问排查见 [docs/16-browser-access-https.md](docs/16-browser-access-https.md)。
 
 ## 项目结构与文档
 
@@ -145,6 +145,7 @@ Docker：`mkdir -p data && sudo chown 1001:1001 data && docker compose up -d --b
 
 ## 设计说明 / 已知问题
 
+- **HTTPS 与浏览器入口**：部分评审 / 自动化浏览器不允许打开明文 HTTP 的裸 IP 地址。站点支持用 Let's Encrypt 的 IP 证书（约 6 天有效，定时任务每天检查两次、剩 3 天时续期）启用 HTTPS，原 HTTP 地址保留；国内服务器不使用 sslip.io 域名，因为未备案域名的 80/443 会被云厂商拦截。SSE 流开头发送 2KB 填充注释，避免中间代理攒包导致进度不动。步骤见 docs/16。
 - **预览 iframe 增加 `allow-downloads`**：表单和记录管理模板的"导出 CSV"需要；不涉及同源权限，`allow-same-origin` 仍然禁止。
 - **仪表盘的存储结构**与其他模板不同：值为 `{ version, base, edited, metrics, charts }`，`base` 是配置数据的哈希，配置被追问修改后以新配置为准（docs/08 §5.2）。
 - **结构化输出用 `generateText` + `response_format: json_object` + 自己提取与 zod 校验**，没有用 `generateObject`：模板 schema 里有 refine / default，转换成 JSON Schema 不可靠；自己处理也便于把校验错误喂回模型重试。`deepseekFetch` 对每个请求注入 `thinking: {type: "disabled"}`，非流式请求补 `response_format`，见 `tests/unit/llm-call.test.ts`。

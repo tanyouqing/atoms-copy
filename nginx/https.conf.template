@@ -1,0 +1,15 @@
+# 由 scripts/server/enable-https.sh 根据本模板生成 nginx/https.conf（已加入 .gitignore，不要手改生成物）。
+# __CERT_NAME__ / __SERVER_NAME__ / __DEFAULT__ 会被脚本替换；每张证书生成一个 server 块。
+server {
+  listen 443 ssl __DEFAULT__;
+  http2 on;
+  server_name __SERVER_NAME__;
+
+  ssl_certificate     /etc/letsencrypt/live/__CERT_NAME__/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/__CERT_NAME__/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_session_cache shared:SSL:10m;
+  ssl_session_timeout 1d;
+
+  include /etc/nginx/snippets/app-locations.conf;
+}

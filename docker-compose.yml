@@ -20,6 +20,10 @@ services:
       - "80:80"
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+      # HTTPS 证书与验证文件（scripts/server/enable-https.sh 写入；没启用 HTTPS 时是空目录）
+      - ./certbot/www:/var/www/certbot:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
     depends_on:
       - app
     restart: unless-stopped

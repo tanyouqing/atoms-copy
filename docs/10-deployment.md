@@ -1,6 +1,7 @@
 # 10 · 部署手册（自有云服务器 + Docker Compose + Nginx，IP 访问）
 
-> 不使用 Vercel。站点通过 `http://<服务器公网 IP>` 访问，没有域名和 HTTPS。
+> 不使用 Vercel。站点通过 `http://<服务器公网 IP>` 访问，没有域名。
+> 可选 HTTPS（Let's Encrypt IP 证书或 sslip.io 域名证书，自动续期）与浏览器访问问题排查：见 [16-browser-access-https.md](16-browser-access-https.md)。nginx 的代理规则已拆到 `nginx/snippets/app-locations.conf`，下文 §3.4 的配置是拆分前的写法，内容等价。
 
 ## 1. 前提与假设
 

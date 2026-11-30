@@ -10,3 +10,5 @@ test-results
 playwright-report
 .verify
 tests/e2e/.output
+certbot
+nginx/https.conf
