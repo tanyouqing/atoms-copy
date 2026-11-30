@@ -38,7 +38,7 @@ export default async function TemplatesGallery({ searchParams }: { searchParams:
   let html = "";
   let error = "";
   try {
-    html = renderTemplate(current.id, current.config());
+    html = (await renderTemplate(current.id, current.config())).html;
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }

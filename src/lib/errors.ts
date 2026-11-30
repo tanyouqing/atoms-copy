@@ -10,6 +10,7 @@ export const ERRORS = {
   LLM_BAD_OUTPUT: { status: 502, retryable: true, message: "模型输出格式不正确，请重试" },
   LLM_TRUNCATED: { status: 502, retryable: true, message: "生成内容过长被截断，请把需求拆小一些再试" },
   PATCH_FAILED: { status: 500, retryable: true, message: "修改未能应用，请换个说法再试" },
+  BUILD_UNAVAILABLE: { status: 503, retryable: true, message: "构建沙箱暂时不可用，请稍后重试" },
   INVALID_RECOVERY_CODE: { status: 400, retryable: false, message: "恢复码无效" },
   INTERNAL: { status: 500, retryable: true, message: "服务器开小差了，请重试" },
   // 内部码：用户主动停止，不发 error 事件

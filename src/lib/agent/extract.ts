@@ -40,31 +40,6 @@ export function stripFences(text: string): string {
   return text.replace(/^\s*```[a-zA-Z]*\s*\n?/, "").replace(/\n?```\s*$/, "");
 }
 
-export interface ExtractedHtml {
-  html: string;
-  complete: boolean; // 是否包含 </html>
-}
-
-/** docs/07 §6.3：起点为第一个 <!DOCTYPE（否则 <html），终点为最后一个 </html>。无起点抛 LLM_BAD_OUTPUT。 */
-export function extractHtml(text: string): ExtractedHtml {
-  const s = stripFences(text);
-  let start = s.search(/<!DOCTYPE/i);
-  if (start < 0) start = s.search(/<html/i);
-  if (start < 0) throw new AppError("LLM_BAD_OUTPUT", undefined, "模型没有输出 HTML 代码，请重试");
-  const lower = s.toLowerCase();
-  const end = lower.lastIndexOf("</html>");
-  if (end < start) return { html: s.slice(start).replace(/\s*```\s*$/, ""), complete: false };
-  return { html: s.slice(start, end + "</html>".length), complete: true };
-}
-
-/** 未截断但缺少结尾标签时补齐 </body></html>。 */
-export function closeHtml(html: string): string {
-  let out = html.trimEnd();
-  if (!/<\/body>/i.test(out)) out += "\n</body>";
-  if (!/<\/html>/i.test(out)) out += "\n</html>";
-  return out;
-}
-
 /** 续写拼接：去掉续写开头与 buffer 末尾的重叠（N 从 200 试到 10）。 */
 export function joinContinuation(buffer: string, cont: string): string {
   const c = stripFences(cont);
@@ -72,4 +47,21 @@ export function joinContinuation(buffer: string, cont: string): string {
     if (buffer.endsWith(c.slice(0, n))) return buffer + c.slice(n);
   }
   return buffer + c;
+}
+
+/** 去掉 ``` 围栏与代码前的说明文字：起点为第一行 import / export / const / function / let。 */
+export function cleanJsx(text: string): string {
+  // 有代码块时取第一个代码块的内容（没有结尾围栏说明被截断，取到末尾）
+  const block = /```[a-zA-Z]*[ \t]*\n([\s\S]*?)(?:\n```|$)/.exec(text);
+  let s = block ? block[1]! : text;
+  const start = s.search(/^(import|export|const|function|let)\b/m);
+  if (start > 0) s = s.slice(start);
+  return s.trim();
+}
+
+/** 从模型输出中提取 App.jsx（docs/07 §6.3，React 版）。没有 export default 抛 LLM_BAD_OUTPUT。 */
+export function extractJsx(text: string): string {
+  const s = cleanJsx(text);
+  if (!/\bexport\s+default\b/.test(s)) throw new AppError("LLM_BAD_OUTPUT", undefined, "模型没有输出 React 组件（缺少 export default），请重试");
+  return s + "\n";
 }

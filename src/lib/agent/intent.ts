@@ -10,10 +10,10 @@ export function normalizeIntent(pm: Pick<PmOutput, "intent">, current: { configJ
 }
 
 /**
- * 模板能否做出用户要的东西。目前只校验 game：模板只有四种玩法，
- * 用户要 2048、俄罗斯方块等其他游戏时模型容易硬套成贪吃蛇，这时改走自由生成。
+ * 模板能否做出用户要的东西。目前只校验 game：模板只有五种玩法，
+ * 用户要俄罗斯方块等其他游戏时模型容易硬套成贪吃蛇，这时改走自由生成。
  */
-const GAME_KINDS = /猜数|guess|翻牌|记忆|配对|memory|贪吃蛇|snake|问答|测验|答题|知识竞赛|题库|quiz|trivia/i;
+const GAME_KINDS = /猜数|guess|翻牌|记忆|配对|memory|贪吃蛇|snake|问答|测验|答题|知识竞赛|题库|quiz|trivia|2048|数字合成|合成数字/i;
 
 export function templateFitsPrompt(templateId: TemplateId, prompt: string): boolean {
   if (templateId === "game") return GAME_KINDS.test(prompt);

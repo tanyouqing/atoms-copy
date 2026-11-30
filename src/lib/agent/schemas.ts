@@ -32,6 +32,7 @@ export type PmOutput = z.infer<typeof PmOutputSchema>;
 export const RuntimeErrorSchema = z.object({
   type: z.enum(["static", "error", "unhandledrejection", "console"]),
   message: z.string().max(2000).transform((s) => s.slice(0, 500)),
+  file: z.string().max(60).optional(),
   line: z.number().int().nonnegative().optional(),
   col: z.number().int().nonnegative().optional(),
   stack: z

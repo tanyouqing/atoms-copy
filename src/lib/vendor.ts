@@ -4,10 +4,16 @@
  */
 export const TAILWIND_CDN = "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5";
 export const CHARTJS_CDN = "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js";
+/** 生成应用的 React 运行时（docs/17 §2）：构建产物把 react / react-dom 映射到这两个 UMD 暴露的 window.React / window.ReactDOM。 */
+export const REACT_VERSION = "18.3.1";
+export const REACT_CDN = `https://cdn.jsdelivr.net/npm/react@${REACT_VERSION}/umd/react.production.min.js`;
+export const REACT_DOM_CDN = `https://cdn.jsdelivr.net/npm/react-dom@${REACT_VERSION}/umd/react-dom.production.min.js`;
 
 export const VENDOR_SCRIPTS = [
   { name: "tailwind", cdn: TAILWIND_CDN, local: "/vendor/tailwindcss-browser.js" },
   { name: "chartjs", cdn: CHARTJS_CDN, local: "/vendor/chart.umd.min.js" },
+  { name: "react", cdn: REACT_CDN, local: "/vendor/react.production.min.js" },
+  { name: "react-dom", cdn: REACT_DOM_CDN, local: "/vendor/react-dom.production.min.js" },
 ] as const;
 
 export const ALLOWED_SCRIPT_SRCS: readonly string[] = VENDOR_SCRIPTS.map((v) => v.cdn);

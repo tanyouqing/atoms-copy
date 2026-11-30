@@ -17,9 +17,9 @@ Playwright 配置：`webServer` 启动 `npm run build && npm run start`（env �
 |---|---|
 | `patch.ts` | 精确匹配单块；多块顺序依赖；缩进不同的宽松匹配；行尾空格；CRLF 文本；SEARCH 不唯一 → ambiguous；找不到 → not_found；空 REPLACE 删除；无法解析 → parse；任一失败则原文不变 |
 | `extract.ts` | 带 ```json 围栏；JSON 前后有说明文字；嵌套大括号与字符串中的 `}`；HTML 带 ```html 围栏；无 DOCTYPE 只有 `<html`；无起点报错 |
-| `qa-static.ts` | 合法 HTML 通过；缺 `</html>`；非白名单 script src；module 脚本；内联脚本语法错误且行号正确；`application/json` 脚本内容非法 |
+| `build`（`tests/unit/build.test.ts`） | 本机构建 App.jsx + kit.jsx；语法错误带文件与行号；非白名单导入被拒；Chart.js 按需引入；运行时位置经 source map 映射回 App.jsx；源码检查拦下 fetch / eval / 自行挂载；设 `TEST_RUNNER_URL` 时在真实 Docker runner 里构建并断言隔离参数 |
 | `build-srcdoc.ts` | 输出与输入行数相同；runtime 位于 `<head>` 同一行；vendor 地址被替换；快照中的 `</script>` 被转义 |
-| 模板 | 8 个 `example.json` 通过 schema；渲染结果通过 `staticCheck`；渲染结果中不残留 `__APP_CONFIG__` / `__APP_TITLE__` |
+| 模板 | 8 个 `example.json` 通过 schema；React 模板构建成功；外壳带标题、主题与配置，不残留打包占位符 |
 | `normalizeIntent` | [07](07-agent-pipeline.md) §2 表格每一行 |
 | `rate-limit.ts` | 访客上限、IP 上限、全站上限、24 小时窗口滑动、mock 模式不限流 |
 | `sse-client.ts` | 一个 chunk 多事件；事件跨 chunk；忽略 `: ping` 注释行 |

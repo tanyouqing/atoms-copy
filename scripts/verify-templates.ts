@@ -34,13 +34,15 @@ const FIXTURES = path.join(ROOT, "tests/fixtures/templates");
 
 interface Case { name: string; id: TemplateId; html: string }
 
-function collectCases(): Case[] {
-  const cases: Case[] = TEMPLATE_IDS.map((id) => ({ name: id, id, html: renderTemplate(id, withStyle(loadExample(id))) }));
+/** 每个用例都经过与线上相同的 React 构建（BUILD_MODE 默认 local 子进程；BUILD_MODE=docker 时走 runner 容器）。 */
+async function collectCases(filter?: string): Promise<Case[]> {
+  const specs: { name: string; id: TemplateId; config: unknown }[] = TEMPLATE_IDS.map((id) => ({ name: id, id, config: loadExample(id) }));
   for (const file of fs.readdirSync(FIXTURES).filter((f) => f.endsWith(".json")).sort()) {
     const id = file.split("-")[0] as TemplateId;
-    const config: unknown = JSON.parse(fs.readFileSync(path.join(FIXTURES, file), "utf8"));
-    cases.push({ name: file.replace(/\.json$/, ""), id, html: renderTemplate(id, withStyle(config)) });
+    specs.push({ name: file.replace(/\.json$/, ""), id, config: JSON.parse(fs.readFileSync(path.join(FIXTURES, file), "utf8")) as unknown });
   }
+  const cases: Case[] = [];
+  for (const s of specs.filter((c) => !filter || c.name.includes(filter))) cases.push({ name: s.name, id: s.id, html: (await renderTemplate(s.id, withStyle(s.config))).html });
   return cases;
 }
 
@@ -279,6 +281,16 @@ const INTERACTIONS: Record<string, (ctx: Ctx) => Promise<string>> = {
     await app.locator("h2", { hasText: "撞到了" }).waitFor({ timeout: 8000 });
     return "已玩 1 局";
   },
+  "game-2048": async ({ page, app }) => {
+    // 方向键移动 → 步数增加；刷新后棋局原样恢复（返回棋盘文本供刷新后比对）
+    await app.locator("[data-act=start]").click();
+    for (const k of ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) await page.keyboard.press(k);
+    const moves = Number(await app.locator("#moves").innerText());
+    if (!(moves >= 2)) throw new Error(`2048: 方向键没有移动棋盘（步数 ${moves}）`);
+    const tiles = await app.locator("#board2048 [data-tile]").evaluateAll((els) => els.map((e) => e.getAttribute("data-tile")).join(","));
+    if (tiles.split(",").filter((v) => v !== "0").length < 3) throw new Error("2048: 新方块没有出现");
+    return (await app.locator("#board2048").innerText()).trim();
+  },
   "game-quiz-en": async ({ app }) => {
     await app.locator("[data-act=start]").click();
     for (const k of [1, 0, 2]) {
@@ -301,7 +313,7 @@ async function waitReady(page: Page) {
 
 async function main() {
   const filter = process.argv[2];
-  const all = collectCases().filter((c) => !filter || c.name.includes(filter));
+  const all = await collectCases(filter);
   const server = await startServer(new Map(all.map((c) => [c.name, c])));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   fs.mkdirSync(OUT, { recursive: true });

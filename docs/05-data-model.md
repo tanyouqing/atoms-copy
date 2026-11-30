@@ -48,8 +48,10 @@
 | `label` | text | not null | 版本名 ≤16 字，来自 PM 的 `versionLabel`；修复版为"修复：<原 label>"截断到 16 字 |
 | `source` | text | not null | `template` \| `config_edit` \| `free` \| `patch` \| `fix` \| `manual` |
 | `template_id` | text | nullable | 模板版本才有 |
-| `config_json` | text | nullable | 模板配置。**一旦某版本经过 `patch`/`fix` 修改了 HTML，其后续版本 `config_json = null`，表示已"脱离模板"** |
-| `html` | text | not null | 完整 HTML（存储形式：CDN 地址，不含 runtime 脚本） |
+| `config_json` | text | nullable | 模板配置。React 版本被 `patch`/`fix` 修改 App.jsx 后仍保留配置（之后改配置沿用改过的 App.jsx）；旧版单文件 HTML 版本改过代码后为 null |
+| `html` | text | not null | 构建产物：完整 HTML（存储形式：CDN 地址，不含 runtime 脚本） |
+| `files_json` | text | nullable | React 源码与外壳参数（AppSource：`files`、`shell`、`editable`，docs/17）。旧版本为 null |
+| `build_json` | text | nullable | 构建元数据（`bundleLine`、source map、沙箱信息、耗时与大小）。迁移 `drizzle/0001_react_build.sql` |
 | `plan_json` | text | nullable | PM 输出（PmOutput） |
 | `status` | text | not null default `pending` | `pending` \| `ok` \| `error` |
 | `errors_json` | text | nullable | 运行时/静态检查报错列表 `RuntimeError[]` |
@@ -58,7 +60,7 @@
 
 说明：
 - 恢复（rollback）**不复制版本**，只把 `projects.current_version_id` 指向旧版本，并插入一条 system 消息。
-- `status` 由客户端 QA 结果更新（`POST /api/versions/:id/status`）。服务端静态检查失败且无修复预算的版本直接写 `error`。
+- `status` 由客户端 QA 结果更新（`POST /api/versions/:id/status`）。服务端构建失败且无修复预算的版本直接写 `error`。
 
 ### 2.4 `messages`
 
@@ -157,6 +159,8 @@ export const versions = sqliteTable("versions", {
   templateId: text("template_id"),
   configJson: text("config_json"),
   html: text("html").notNull(),
+  filesJson: text("files_json"),
+  buildJson: text("build_json"),
   planJson: text("plan_json"),
   status: text("status", { enum: ["pending", "ok", "error"] }).notNull().default("pending"),
   errorsJson: text("errors_json"),
