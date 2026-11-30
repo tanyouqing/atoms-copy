@@ -5,7 +5,7 @@
  *
  *   1 生成：首页输入需求 → 三个角色卡片 → 首个版本通过检查（通常是 v1，自动修复过会多出版本），且在 Docker 构建沙箱里构建
  *   2 实时预览：沙箱 iframe（不含 allow-same-origin）渲染出应用
- *   3 交互：2048 用方向键移动棋盘；待办添加一条任务
+ *   3 交互：2048 有开始页就先点开始，再用方向键移动棋盘；待办添加一条任务
  *   4 刷新持久化：刷新后对话卡片、当前版本、应用里的数据都还在
  *   5 追问修改：再说一句话得到新版本（通常 v2），预览里能看到改动
  *   6 版本恢复：版本时间线 → 恢复首个版本（确认）→ 生成新版本（通常 v3），改动消失，修改版仍在历史里，刷新后不变
@@ -174,31 +174,45 @@ async function sendFollowUp(page, text) {
 const APPS = {
   2048: {
     prompt: "做一个 2048 小游戏：4×4 棋盘，用键盘方向键移动和合并方块，显示当前分数和最高分；棋盘和分数保存在本地，刷新页面后接着玩。",
+    /** 棋盘快照：模板版用 data-tile（含空格子，位置精确）；自由生成的版本退回到预览里的全部数字。 */
+    async board(page) {
+      const tiles = frame(page).locator("[data-tile]");
+      if ((await tiles.count()) >= 9) return (await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("data-tile") || "0"))).join(",");
+      return numbers(await previewText(page));
+    },
+    hasTiles: (board) => board.split(",").some((v) => /^(2|4|8|16)$/.test(v)),
     async ready(page) {
-      // 棋盘上至少有两个数字方块
-      const text = await previewText(page);
-      const tiles = (text.match(/\b(2|4)\b/g) ?? []).length;
-      if (tiles < 1) throw new Error(`预览里没找到 2048 方块：${text.slice(0, 120)}`);
-      return `初始文字：${text.replace(/\s+/g, " ").slice(0, 60)}`;
+      // 小游戏模板（和不少自由生成的版本）先显示规则页，要点"开始游戏"才出现棋盘，真人也是这么玩的
+      // 判断依据是"还没有棋盘格子"而不是"没有数字"：规则页上的文字也可能带数字
+      let started = "";
+      const start = frame(page).getByRole("button", { name: /开始|新游戏|再来一局|Start|New game|Play/i }).first();
+      if ((await frame(page).locator("[data-tile]").count()) < 9 && (await start.count())) {
+        started = `点了「${(await start.innerText()).trim()}」，`;
+        await start.click();
+        await frame(page).locator("[data-tile]").first().waitFor({ timeout: 5_000 }).catch(() => {});
+        await sleep(500);
+      }
+      const board = await this.board(page);
+      if (!this.hasTiles(board)) throw new Error(`预览里没找到 2048 方块：${(await previewText(page)).replace(/\s+/g, " ").slice(0, 120)}`);
+      return `${started}棋盘 ${board}`;
     },
     async interact(page) {
-      const app = frame(page);
-      await app.locator("body").click({ position: { x: 4, y: 4 } });
-      const before = await previewText(page);
-      let after = before;
+      // 键盘焦点放进预览：点 iframe 左上角的空白处（不点按钮，避免误触）
+      await frame(page).locator("body").click({ position: { x: 4, y: 4 }, timeout: 5_000 }).catch(() => {});
+      const before = await this.board(page);
       for (const key of ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"]) {
         await page.keyboard.press(key);
         await sleep(250);
       }
-      after = await previewText(page);
-      if (numbers(after) === numbers(before)) throw new Error("按了 8 次方向键，棋盘没有变化");
-      this.state = numbers(after);
-      return `方块 ${numbers(before)} → ${numbers(after)}`;
+      const after = await this.board(page);
+      if (after === before) throw new Error(`按了 8 次方向键，棋盘没有变化（${before}）`);
+      this.state = after;
+      return `棋盘 ${before} → ${after}`;
     },
     async persisted(page) {
       await frame(page).locator("body *").first().waitFor({ timeout: 30_000 });
       await sleep(1_000);
-      const now = numbers(await previewText(page));
+      const now = await this.board(page);
       if (now !== this.state) throw new Error(`刷新前棋盘 ${this.state}，刷新后 ${now}`);
       return `棋盘 ${now}`;
     },
