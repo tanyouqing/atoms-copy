@@ -146,9 +146,14 @@ step "7/7 验证"
 FAIL=0
 check() { # check <url> <connect-to> <额外 curl 参数>
   local url="$1" to="$2"; shift 2
-  local code
-  code="$(curl --noproxy "*" -s -o /dev/null -w '%{http_code}' --max-time 15 --connect-to "$to" "$@" "$url" || true)"
-  if [ "$code" = 200 ]; then ok "$url → 200"; else err "$url → $code"; FAIL=1; fi
+  local code="" i
+  # nginx 刚换证书 / 刚重启时可能还没就绪，最多重试 5 次
+  for i in 1 2 3 4 5; do
+    code="$(curl --noproxy "*" -s -o /dev/null -w '%{http_code}' --max-time 15 --connect-to "$to" "$@" "$url" || true)"
+    [ "$code" = 200 ] && break
+    sleep 2
+  done
+  if [ "$code" = 200 ]; then ok "$url → 200"; else err "$url → $code（详细原因：curl -v --noproxy '*' --connect-to $to $url）"; FAIL=1; fi
 }
 VERIFY=(); [ "$STAGING" -eq 1 ] && VERIFY=(-k)
 for c in "${CERTS[@]}"; do
