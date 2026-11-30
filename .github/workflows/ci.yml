@@ -1,0 +1,62 @@
+# CI 门禁：每个 PR 和推送到 main 都要跑。全部在 LLM_MOCK=1 下进行，不需要任何 Key。
+# 顺序：安装 → lint → 类型检查 → 单元测试 → 生产构建 → E2E（复用同一份构建产物）。
+# 在分支保护里把 "CI / check" 设为必需检查，见 docs/17-ci.md。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LLM_MOCK: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Install Chromium for E2E
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E (LLM_MOCK=1)
+        run: npm run test:e2e
+
+      - name: Upload Playwright output on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-output
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
