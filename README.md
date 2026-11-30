@@ -1,5 +1,7 @@
 # Atoms Demo
 
+[![CI](https://github.com/tanyouqing/atoms-copy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tanyouqing/atoms-copy/actions/workflows/ci.yml)
+
 用一句话描述你的应用，一支可见的 AI 团队（产品经理 Mia、工程师 Leo、测试员 Iris）在几十秒内交付一个可交互、可分享的单页应用。
 
 
@@ -133,7 +135,8 @@ Docker：`mkdir -p data && sudo chown 1001:1001 data && docker compose up -d --b
 
 ## 测试
 
-- `npm test`：175 个单元测试，覆盖补丁、JSON/HTML 提取、静态检查、srcdoc 行号不变、8 个模板 schema 与渲染、意图修正、限流、SSE 解析、工作台 reducer、数据库查询、8 个模板 × 4 种风格的渲染与静态检查、自定义颜色的对比度修正与回退、风格决策，以及用假 fetch 验证真实模型请求体（`thinking: disabled`、`response_format`）。
+- CI 门禁：每个 PR 和推送到 `main` 都会在 GitHub Actions 上依次跑 lint、类型检查、单元测试、生产构建和全部 E2E（`LLM_MOCK=1`，无需 Key），任何一步失败即不通过。说明和设为必需检查的方法见 [docs/17-ci.md](docs/17-ci.md)。
+- `npm test`：176 个单元测试，覆盖补丁、JSON/HTML 提取、静态检查、srcdoc 行号不变、8 个模板 schema 与渲染、意图修正、限流、SSE 解析、工作台 reducer、数据库查询、8 个模板 × 4 种风格的渲染与静态检查、自定义颜色的对比度修正与回退、风格决策，以及用假 fetch 验证真实模型请求体（`thinking: disabled`、`response_format`）。
 - `npm run test:e2e`：23 个 Playwright 用例（`LLM_MOCK=1`，无需 Key），覆盖创建、刷新持久化、改配置、补丁、自动修复、修复失败回退、版本恢复、分享、下载、访客隔离、停止、手机布局，以及风格主题（首页选像素风、一键换风格、文字描述自定义风格、8 个模板 × 3 种风格在 375px 下无横向溢出）。
 - `npm run smoke:llm`：用真实 Key 跑 8 条需求 + 2 条追问，输出意图、模板、耗时、静态检查结果。真实模型测试结果：<待补充：冒烟通过条数、平均耗时、平均费用>。`npm run verify:templates`：在真实沙箱里逐个检查模板（`VERIFY_STYLE=pixel|bright|custom` 换风格再查一遍）。
 
